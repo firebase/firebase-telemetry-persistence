@@ -15,16 +15,20 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_TYPES_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_TYPES_H__
 
+#include <cstddef>
 #include <cstdint>
 
 namespace firebase::telemetry::persistence::detail {
 
 // Represents an index in an array
-typedef std::uint64_t index_t;
+using index_t = std::uint64_t;
+
+// Represents a raw offset in the byte arena
+using offset_t = std::size_t;
 
 // Represents a mark on a marked span
-typedef std::uint64_t mark_t;
+using mark_t = std::uint64_t;
 
 }  // namespace firebase::telemetry::persistence::detail
 
-#endif  //__FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_TYPES_H__
+#endif  // __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_TYPES_H__

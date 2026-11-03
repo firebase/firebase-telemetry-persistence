@@ -30,18 +30,26 @@ TEST(EntryTest, Layout) {
 
 TEST(EntryTest, TagValues) {
   // These values are persisted on disk, so they must never change
-  EXPECT_EQ(0, static_cast<std::uint32_t>(Entry::Tag::Empty));
-  EXPECT_EQ(1, static_cast<std::uint32_t>(Entry::Tag::Span));
-  EXPECT_EQ(2, static_cast<std::uint32_t>(Entry::Tag::Log));
+  EXPECT_EQ(0, static_cast<std::uint32_t>(EntryTag::Empty));
+  EXPECT_EQ(1, static_cast<std::uint32_t>(EntryTag::Span));
+  EXPECT_EQ(2, static_cast<std::uint32_t>(EntryTag::Log));
 }
 
 TEST(EntryTest, IsTagValid) {
-  EXPECT_TRUE(is_tag_valid(Entry::Tag::Empty));
-  EXPECT_TRUE(is_tag_valid(Entry::Tag::Span));
-  EXPECT_TRUE(is_tag_valid(Entry::Tag::Log));
+  EXPECT_TRUE(is_tag_valid(EntryTag::Empty));
+  EXPECT_TRUE(is_tag_valid(EntryTag::Span));
+  EXPECT_TRUE(is_tag_valid(EntryTag::Log));
 
-  EXPECT_FALSE(is_tag_valid(static_cast<Entry::Tag>(3)));
-  EXPECT_FALSE(is_tag_valid(static_cast<Entry::Tag>(UINT32_MAX)));
+  EXPECT_FALSE(is_tag_valid(static_cast<EntryTag>(3)));
+  EXPECT_FALSE(is_tag_valid(static_cast<EntryTag>(UINT32_MAX)));
+}
+
+TEST(EntryTest, IsTerminator) {
+  EXPECT_TRUE(is_terminator({EntryTag::Empty, 0}));
+
+  EXPECT_FALSE(is_terminator({EntryTag::Empty, 8}));
+  EXPECT_FALSE(is_terminator({EntryTag::Span, 0}));
+  EXPECT_FALSE(is_terminator({EntryTag::Log, 8}));
 }
 
 TEST(EntryTest, ReadEntryNullDataReturnsNull) {
@@ -59,7 +67,7 @@ TEST(EntryTest, ReadEntryEmpty) {
   std::uint32_t data[] = {0, 0};
   Entry* entry = read_entry(reinterpret_cast<std::byte *>(data));
 
-  EXPECT_EQ(Entry::Tag::Empty, entry->tag);
+  EXPECT_EQ(EntryTag::Empty, entry->tag);
   EXPECT_EQ(0, entry->size);
 }
 
@@ -67,7 +75,7 @@ TEST(EntryTest, ReadEntryEmptyWithSize) {
   std::uint32_t data[] = {0, 48};
   Entry* entry = read_entry(reinterpret_cast<std::byte *>(data));
 
-  EXPECT_EQ(Entry::Tag::Empty, entry->tag);
+  EXPECT_EQ(EntryTag::Empty, entry->tag);
   EXPECT_EQ(48, entry->size);
 }
 
@@ -75,7 +83,7 @@ TEST(EntryTest, ReadEntrySpan) {
   std::uint32_t data[] = {1, 48};
   Entry* entry = read_entry(reinterpret_cast<std::byte *>(data));
 
-  EXPECT_EQ(Entry::Tag::Span, entry->tag);
+  EXPECT_EQ(EntryTag::Span, entry->tag);
   EXPECT_EQ(48, entry->size);
   EXPECT_EQ(1, data[0]);  // A valid tag is left alone
 }
@@ -84,7 +92,7 @@ TEST(EntryTest, ReadEntryLog) {
   std::uint32_t data[] = {2, 1024};
   Entry* entry = read_entry(reinterpret_cast<std::byte *>(data));
 
-  EXPECT_EQ(Entry::Tag::Log, entry->tag);
+  EXPECT_EQ(EntryTag::Log, entry->tag);
   EXPECT_EQ(1024, entry->size);
   EXPECT_EQ(2, data[0]);
 }
@@ -94,7 +102,7 @@ TEST(EntryTest, ReadEntryUnknownTagHealsToEmpty) {
   std::uint32_t data[] = {3, 1024};
   Entry* entry = read_entry(reinterpret_cast<std::byte *>(data));
 
-  EXPECT_EQ(Entry::Tag::Empty, entry->tag);
+  EXPECT_EQ(EntryTag::Empty, entry->tag);
   EXPECT_EQ(0, data[0]);
 }
 
@@ -111,7 +119,7 @@ TEST(EntryTest, ReadEntryAllBitsSet) {
   std::uint32_t data[] = {UINT32_MAX, UINT32_MAX};
   Entry* entry = read_entry(reinterpret_cast<std::byte *>(data));
 
-  EXPECT_EQ(Entry::Tag::Empty, entry->tag);
+  EXPECT_EQ(EntryTag::Empty, entry->tag);
   EXPECT_EQ(0, data[0]);
   EXPECT_EQ(UINT32_MAX, entry->size);
   EXPECT_EQ(UINT32_MAX, data[1]);
@@ -123,7 +131,7 @@ TEST(EntryTest, ReadEntryIsIdempotent) {
   read_entry(reinterpret_cast<std::byte *>(data));
   Entry* entry = read_entry(reinterpret_cast<std::byte *>(data));
 
-  EXPECT_EQ(Entry::Tag::Empty, entry->tag);
+  EXPECT_EQ(EntryTag::Empty, entry->tag);
   EXPECT_EQ(48, entry->size);
   EXPECT_EQ(0, data[0]);
   EXPECT_EQ(48, data[1]);

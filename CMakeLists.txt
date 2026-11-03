@@ -33,6 +33,7 @@ if (ENABLE_FRAME_POINTER OR ENABLE_ASAN)
 endif ()
 
 add_library(firebase-telemetry-persistence-objects OBJECT
+        src/entry_arena.cpp
         src/header.cpp
         src/initialize.cpp
         src/mutable_span_data.cpp
@@ -108,6 +109,7 @@ if (NOT ANDROID OR BUILD_ANDROID_TESTS)
 
     add_executable(unit_tests
             tests/copy_string_tests.cpp
+            tests/entry_arena_tests.cpp
             tests/entry_tests.cpp
             tests/header_tests.cpp
             tests/initialize_tests.cpp

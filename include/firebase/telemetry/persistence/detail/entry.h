@@ -20,24 +20,29 @@
 
 namespace firebase::telemetry::persistence::detail {
 
+// The kind of payload that follows an Entry
+enum class EntryTag : std::uint32_t {
+  Empty = 0,
+  Span = 1,
+  Log = 2
+};
+
 // Represents a single entry in the file-backed mmap data
 struct __attribute__((packed)) Entry {
-  enum class Tag : std::uint32_t {
-    Empty = 0,
-    Span = 1,
-    Log = 2
-  };
-
-  Tag tag;
+  EntryTag tag;
   std::uint32_t size;
 };
 
 static_assert(sizeof (Entry) == 8,
               "Size of struct `Entry` is not 8 bytes");
 
-inline bool is_tag_valid(Entry::Tag tag) {
-  // Tag::Log is the largest valid enum value
-  return tag <= Entry::Tag::Log;
+inline bool is_tag_valid(EntryTag tag) {
+  // EntryTag::Log is the largest valid enum value
+  return tag <= EntryTag::Log;
+}
+
+inline bool is_terminator(const Entry& entry) {
+  return entry.tag == EntryTag::Empty && entry.size == 0;
 }
 
 // Returns a view of the entry at `data`, which must point into a writable mmap
@@ -49,7 +54,7 @@ inline Entry* read_entry(std::byte* data) {
   }
   Entry* entry = reinterpret_cast<Entry *>(data);
   if (!is_tag_valid(entry->tag)) {
-    entry->tag = Entry::Tag::Empty;
+    entry->tag = EntryTag::Empty;
   }
   return entry;
 }
