@@ -106,5 +106,5 @@ TEST(RecoveredSpanDataTest, GetRemovedSpanDeathTest) {
   RecoveredSpanData recovered_span_data(impl);
 
   EXPECT_EQ("RecoverMe", recovered_span_data.get(0).name());
-  EXPECT_DEATH({ recovered_span_data.get(1); }, "mark > 0");  // DeleteMe
+  EXPECT_DEATH({ recovered_span_data.get(1); }, "tag == EntryTag::Span");
 }

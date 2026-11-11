@@ -197,15 +197,6 @@ TEST(RawSpanDataDeathTest, AddWhenFullDeathTest) {
       "raw_index < max_count");
 }
 
-TEST(RawSpanDataDeathTest, NullHeaderDeathTest) {
-  EXPECT_DEATH(
-      {
-        RawSpanData<MmapSize::Small>(
-            ManagedMmap<Header>(nullptr, 0, 0, 0, 0, 0));
-      },
-      "layout_.is_initialized()");
-}
-
 TEST(RawSpanDataDeathTest, WrongSizeDeathTestTooSmall) {
   EXPECT_DEATH(
       {

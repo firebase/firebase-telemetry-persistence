@@ -110,12 +110,12 @@ TEST(SpanTest, ToRawSpanInSimulatedMmap) {
 
   Span src({0, 0}, 1, 0, 0, 0, "MmapTest", {{"key", "value"}});
 
-  layout->marked_spans[3].span = src.to_raw_span<MmapSize::Small>();
+  layout->get_marked_span(3).span = src.to_raw_span<MmapSize::Small>();
 
-  EXPECT_STREQ("MmapTest", layout->marked_spans[3].span.name);
-  EXPECT_EQ(1, layout->marked_spans[3].span.attr_count);
-  EXPECT_STREQ("key", layout->marked_spans[3].span.attributes[0].key);
-  EXPECT_STREQ("value", layout->marked_spans[3].span.attributes[0].value);
+  EXPECT_STREQ("MmapTest", layout->get_marked_span(3).span.name);
+  EXPECT_EQ(1, layout->get_marked_span(3).span.attr_count);
+  EXPECT_STREQ("key", layout->get_marked_span(3).span.attributes[0].key);
+  EXPECT_STREQ("value", layout->get_marked_span(3).span.attributes[0].value);
 
   std::free(layout);
 }

@@ -17,6 +17,7 @@
 
 #include <cstdint>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
 
 namespace firebase::telemetry::persistence::detail {
@@ -44,8 +45,18 @@ struct __attribute__((packed)) RawSpan {
 // Represents a marked span, the raw data unit in file-backed mmap data
 template <MmapSize Size>
 struct __attribute__((packed)) MarkedSpan {
-  std::uint64_t mark;
+  Entry entry;
   RawSpan<Size> span;
+
+  void mark() {
+    entry.tag = EntryTag::Empty;
+    entry.size = sizeof (RawSpan<Size>);
+    entry.tag = EntryTag::Span;
+  }
+
+  void unmark() {
+    entry.tag = EntryTag::Empty;
+  }
 };
 
 static_assert(sizeof (RawAttribute) % 8 == 0,

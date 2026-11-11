@@ -473,7 +473,7 @@ TEST_F(InitializeDeathTest, InitializeTwiceDeathTest) {
 
   // Expected to die because span_data1 tries to remove span 100 from slot 0,
   // but context2 has already cleared slot 0
-  EXPECT_DEATH({ span_data1->remove(100); }, "mark > 0");
+  EXPECT_DEATH({ span_data1->remove(100); }, "tag == EntryTag::Span");
 
   release_span_data(context1);
   release_span_data(context2);
