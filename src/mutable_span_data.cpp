@@ -19,8 +19,27 @@
 #include <string>
 
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
+#include "firebase/telemetry/persistence/detail/types.h"
 
 namespace firebase::telemetry::persistence {
+
+namespace {
+
+// Returns the span id with the earliest start time, break ties by lowest index
+std::uint64_t find_oldest_span_id(const detail::SpanDataImpl& impl) {
+  if (impl.count() == 0) {
+    return 0;
+  }
+  detail::index_t oldest_index = 0;
+  for (detail::index_t i = 1; i < impl.count(); ++i) {
+    if (impl.get_start_time(i) < impl.get_start_time(oldest_index)) {
+      oldest_index = i;
+    }
+  }
+  return impl.get_span_id(oldest_index);
+}
+
+}  // namespace
 
 MutableSpanData::MutableSpanData(detail::SpanDataImpl& impl) : impl_(impl) {}
 
@@ -31,20 +50,7 @@ std::uint64_t MutableSpanData::count() const {
 void MutableSpanData::add(const Span& span) {
   if (span_id_to_index_.find(span.span_id()) == span_id_to_index_.end()) {
     if (impl_.count() == impl_.max_count()) {
-      // Find the oldest span's span id
-      std::uint64_t oldest_span_id = 0;
-      detail::mark_t oldest_mark = UINT64_MAX;
-      for (std::uint64_t i = 0; i < impl_.count(); ++i) {
-        detail::mark_t mark = impl_.get_mark(i);
-        if (mark < oldest_mark) {
-          oldest_mark = mark;
-          oldest_span_id = impl_.get_span_id(i);
-        }
-      }
-      // Remove the oldest span if needed
-      if (oldest_span_id != 0) {
-        remove(oldest_span_id);
-      }
+      remove(find_oldest_span_id(impl_));
     }
 
     detail::index_t raw_index = impl_.add(span);

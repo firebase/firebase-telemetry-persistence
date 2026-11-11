@@ -77,7 +77,6 @@ public:
 
 private:
   ManagedMmap<MemoryLayout<Size>> layout_;
-  std::uint64_t mark_counter_ = 0;
 };
 
 // Implementation --------------------------------------------------------------
@@ -113,10 +112,9 @@ index_t RawSpanData<Size>::add(const Span& span) {
   // If a crash occurs here, this span will be lost in the worst case. A
   // recovered span will never be inconsistent because the mark is written only
   // after the entire raw span and the recovery process will skip unmarked spans
-  mark_counter_ += 1;
   layout_->marked_spans[raw_index].mark = 0;
   layout_->marked_spans[raw_index].span = span.to_raw_span<Size>();
-  layout_->marked_spans[raw_index].mark = mark_counter_;
+  layout_->marked_spans[raw_index].mark = 1;
   layout_->header.active_span_count += 1;
 
   return raw_index;
@@ -196,7 +194,6 @@ std::uint64_t RawSpanData<Size>::remove(index_t raw_index) {
   // never be lost or inconsistent because the raw index's mark is cleared
   // before the swap, and the swapped mark is written after the entire raw span
   std::uint64_t last_span_id = layout_->marked_spans[last_index].span.span_id;
-  std::uint64_t last_mark = layout_->marked_spans[last_index].mark;
   layout_->marked_spans[raw_index].mark = 0;
 
   layout_->marked_spans[raw_index].span =
@@ -204,7 +201,7 @@ std::uint64_t RawSpanData<Size>::remove(index_t raw_index) {
 
   // If a crash occurs here, the last span will be duplicated in the worst case
   // because the stale copy and swapped copy might both be marked
-  layout_->marked_spans[raw_index].mark = last_mark;
+  layout_->marked_spans[raw_index].mark = 1;
   layout_->marked_spans[last_index].mark = 0;
 
   layout_->header.active_span_count -= 1;

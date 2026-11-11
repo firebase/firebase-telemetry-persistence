@@ -40,7 +40,7 @@ TEST(SpanDataImplTest, SetAndGetSpan) {
   reset_header(header, MmapSize::Medium);
   SpanDataImpl span_data(std::move(header));
 
-  Span src = simple_span(1, "TestSpan", {{"k", "v"}});
+  Span src = simple_span(1, "TestSpan", {{"k", "v"}}, 42);
 
   span_data.add(src);
 
@@ -50,6 +50,7 @@ TEST(SpanDataImplTest, SetAndGetSpan) {
 
   EXPECT_GT(span_data.get_mark(0), 0);
   EXPECT_EQ(1, span_data.get_span_id(0));
+  EXPECT_EQ(42, span_data.get_start_time(0));
 }
 
 TEST(SpanDataImplTest, MaxSpanCount) {

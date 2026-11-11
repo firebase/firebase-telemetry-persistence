@@ -64,6 +64,12 @@ std::uint64_t SpanDataImpl::get_span_id(index_t raw_index) const {
       data_);
 }
 
+std::uint64_t SpanDataImpl::get_start_time(index_t raw_index) const {
+  return std::visit(
+      [raw_index](auto& d) { return d.get_raw_span(raw_index).start_time; },
+      data_);
+}
+
 mark_t SpanDataImpl::get_mark(index_t raw_index) const {
   return std::visit([raw_index](auto& d) { return d.get_mark(raw_index); },
                     data_);

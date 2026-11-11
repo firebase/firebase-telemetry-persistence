@@ -74,15 +74,15 @@ TEST(MutableSpanDataTest, AddWhenFullPrunes) {
   SpanDataImpl impl = make_span_data(MmapSize::Small);
   MutableSpanData mutable_span_data(impl);
 
-  // Fill the data
+  // Fill the data with start times in insertion order
   for (int i = 1; i <= impl.max_count(); ++i) {
-    Span src = simple_span(i, "Span_" + std::to_string(i));
+    Span src = simple_span(i, "Span_" + std::to_string(i), {}, i);
     mutable_span_data.add(src);
   }
   EXPECT_EQ(impl.max_count(), mutable_span_data.count());
 
   // Then add another one when full
-  mutable_span_data.add(simple_span(999, "NewestSpan"));
+  mutable_span_data.add(simple_span(999, "NewestSpan", {}, 999));
   EXPECT_EQ(impl.max_count(), mutable_span_data.count());
 
   mutable_span_data.set_attribute_on_span(1, "key", "should_be_ignored");
@@ -102,8 +102,34 @@ TEST(MutableSpanDataTest, AddWhenFullPrunes) {
     }
   }
 
-  EXPECT_FALSE(found_1);   // Span 1 was the oldest and should be pruned
+  EXPECT_FALSE(found_1);   // Span 1 had the earliest start time
   EXPECT_TRUE(found_999);  // Span 999 was just added and should be present
+}
+
+TEST(MutableSpanDataTest, AddWhenFullPrunesEarliestStartTimeNotFirstAdded) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
+
+  // Fill the data with start times in reverse insertion order, last is oldest
+  for (std::uint64_t i = 1; i <= impl.max_count(); ++i) {
+    mutable_span_data.add(simple_span(i, "", {}, 1000 - i));
+  }
+  std::uint64_t last_added = impl.max_count();
+
+  mutable_span_data.add(simple_span(999, "NewestSpan", {}, 2000));
+  EXPECT_EQ(impl.max_count(), mutable_span_data.count());
+
+  RecoveredSpanData recovered_span_data(impl);
+  bool found_first = false;
+  bool found_last = false;
+  for (index_t i = 0; i < recovered_span_data.count(); ++i) {
+    std::uint64_t id = recovered_span_data.get(i).span_id();
+    if (id == 1) found_first = true;
+    if (id == last_added) found_last = true;
+  }
+
+  EXPECT_TRUE(found_first);  // First added, but not the earliest start time
+  EXPECT_FALSE(found_last);  // Last added, but the earliest start time
 }
 
 TEST(MutableSpanDataTest, StressTest) {
@@ -112,8 +138,8 @@ TEST(MutableSpanDataTest, StressTest) {
 
   // Run 200 steps of adding 2 spans, and removing 1
   for (std::uint64_t i = 1; i <= 200; ++i) {
-    mutable_span_data.add(simple_span(2 * i - 1));
-    mutable_span_data.add(simple_span(2 * i));
+    mutable_span_data.add(simple_span(2 * i - 1, "", {}, 2 * i - 1));
+    mutable_span_data.add(simple_span(2 * i, "", {}, 2 * i));
     mutable_span_data.remove(i);
   }
 

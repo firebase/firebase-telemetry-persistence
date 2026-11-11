@@ -57,6 +57,9 @@ public:
   // Gets the span id at the raw index
   std::uint64_t get_span_id(index_t raw_index) const;
 
+  // Gets the start time at the raw index
+  std::uint64_t get_start_time(index_t raw_index) const;
+
   // Gets the mark at the raw index
   mark_t get_mark(index_t raw_index) const;
 
