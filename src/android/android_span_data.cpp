@@ -25,6 +25,7 @@
 #include "firebase/telemetry/persistence/android/detail/managed_jstring.h"
 #include "firebase/telemetry/persistence/android/detail/span_jclass_cache.h"
 #include "firebase/telemetry/persistence/initialize.h"
+#include "firebase/telemetry/persistence/mutable_span_data.h"
 #include "firebase/telemetry/persistence/span.h"
 
 namespace firebase::telemetry::persistence::android::detail {
@@ -33,7 +34,7 @@ namespace {
 jlong JNICALL initialize_native(JNIEnv* env, jclass /* clazz */,
                                 jstring file_path, jint size_ordinal);
 jobjectArray JNICALL recover_spans_native(JNIEnv* env, jclass /* clazz */,
-                                          jlong context_ptr);
+                                          jstring file_path);
 void JNICALL shutdown_native(JNIEnv* /* env */, jclass /* clazz */,
                              jlong context_ptr);
 void JNICALL add_span(JNIEnv* env, jobject /* thiz */, jlong context_ptr,
@@ -52,7 +53,7 @@ const JNINativeMethod persistence_methods[] = {
     {"initializeNative", "(Ljava/lang/String;I)J",
      reinterpret_cast<void *>(initialize_native)},
     {"recoverSpansNative",
-     "(J)[Lcom/google/firebase/crashlytics/telemetry/Span;",
+     "(Ljava/lang/String;)[Lcom/google/firebase/crashlytics/telemetry/Span;",
      reinterpret_cast<void *>(recover_spans_native)},
     {"shutdownNative", "(J)V", reinterpret_cast<void *>(shutdown_native)},
 };
@@ -185,12 +186,13 @@ jlong JNICALL initialize_native(JNIEnv* env, jclass /* clazz */,
 }
 
 jobjectArray JNICALL recover_spans_native(JNIEnv* env, jclass /* clazz */,
-                                          jlong context_ptr) {
-  unspecified_context_t* context =
-      reinterpret_cast<unspecified_context_t *>(context_ptr);
-  std::vector<Span> recovered_spans = get_recovered_spans(context);
+                                          jstring file_path) {
+  std::vector<Span> spans;
+  if (file_path != nullptr) {
+    spans = recover_spans(jstring_to_string(env, file_path, max_file_path_len));
+  }
 
-  return create_jni_span_objects_array(env, recovered_spans);
+  return create_jni_span_objects_array(env, spans);
 }
 
 void JNICALL shutdown_native(JNIEnv* /* env */, jclass /* clazz */,
@@ -208,7 +210,7 @@ void JNICALL add_span(JNIEnv* env, jobject /* thiz */, jlong context_ptr,
                       jobjectArray attributes) {
   unspecified_context_t* context =
       reinterpret_cast<unspecified_context_t *>(context_ptr);
-  MutableSpanData* mutable_span_data = get_mutable_span_data(context).get();
+  MutableSpanData* mutable_span_data = get_mutable_span_data(context);
   if (mutable_span_data == nullptr) {
     return;
   }
@@ -227,7 +229,7 @@ void JNICALL end_span(JNIEnv* /* env */, jobject /* thiz */, jlong context_ptr,
                       jlong span_id) {
   unspecified_context_t* context =
       reinterpret_cast<unspecified_context_t *>(context_ptr);
-  MutableSpanData* mutable_span_data = get_mutable_span_data(context).get();
+  MutableSpanData* mutable_span_data = get_mutable_span_data(context);
   if (mutable_span_data == nullptr) {
     return;
   }
@@ -240,7 +242,7 @@ void JNICALL set_attribute_on_span(JNIEnv* env, jobject /* thiz */,
                                    jstring key, jstring value) {
   unspecified_context_t* context =
       reinterpret_cast<unspecified_context_t *>(context_ptr);
-  MutableSpanData* mutable_span_data = get_mutable_span_data(context).get();
+  MutableSpanData* mutable_span_data = get_mutable_span_data(context);
   if (mutable_span_data == nullptr) {
     return;
   }
@@ -255,7 +257,7 @@ jlong JNICALL count_mutable_spans(JNIEnv* /* env */, jobject /* thiz */,
                                   jlong context_ptr) {
   unspecified_context_t* context =
       reinterpret_cast<unspecified_context_t *>(context_ptr);
-  MutableSpanData* mutable_span_data = get_mutable_span_data(context).get();
+  MutableSpanData* mutable_span_data = get_mutable_span_data(context);
   if (mutable_span_data == nullptr) {
     return 0;
   }
