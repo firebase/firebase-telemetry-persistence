@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #include <iostream>
-#include <memory>
 #include <vector>
 
 #include "firebase/telemetry/persistence/initialize.h"
@@ -39,8 +38,7 @@ int main() {
 
   unspecified_context_t* context =
       initialize_span_data("data.mmap", MmapSize::Small);
-  std::shared_ptr<MutableSpanData> mutable_span_data =
-      get_mutable_span_data(context);
+  MutableSpanData* mutable_span_data = get_mutable_span_data(context);
   if (mutable_span_data == nullptr) {
     std::cerr << "Failed to acquire active MutableSpanData writer" << std::endl;
     return 1;

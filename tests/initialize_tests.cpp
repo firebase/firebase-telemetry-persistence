@@ -22,7 +22,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -32,6 +31,7 @@
 #include "firebase/telemetry/persistence/detail/page_size.h"
 #include "firebase/telemetry/persistence/initialize.h"
 #include "firebase/telemetry/persistence/mmap_size.h"
+#include "firebase/telemetry/persistence/mutable_span_data.h"
 #include "firebase/telemetry/persistence/span.h"
 #include "test_utils.h"
 
@@ -93,7 +93,7 @@ protected:
   static void persist_three_spans(MmapSize size) {
     unspecified_context_t* context = initialize_span_data(mmap_file, size);
 
-    std::shared_ptr<MutableSpanData> span_data = get_mutable_span_data(context);
+    MutableSpanData* span_data = get_mutable_span_data(context);
     span_data->add(simple_span(100, "span00"));
     span_data->add(simple_span(101, "span01"));
     span_data->add(simple_span(102, "span02", {{"key", "value"}}));
@@ -108,17 +108,14 @@ TEST_F(InitializeTest, InitializeFromNewFile) {
   unspecified_context_t* context =
       initialize_span_data(mmap_file, MmapSize::Small);
 
-  std::shared_ptr<MutableSpanData> mutable_span_data =
-      get_mutable_span_data(context);
+  MutableSpanData* mutable_span_data = get_mutable_span_data(context);
 
   // Verify the header got reset
   EXPECT_EQ(0, get_mutable_span_data(context)->count());
 
   // Verify the get_mutable_span_data returns same instance
-  std::shared_ptr<MutableSpanData> mutable_span_data2 =
-      get_mutable_span_data(context);
+  MutableSpanData* mutable_span_data2 = get_mutable_span_data(context);
   EXPECT_EQ(mutable_span_data, mutable_span_data2);
-  EXPECT_EQ(mutable_span_data.get(), mutable_span_data2.get());
 
   release_span_data(context);
 }
@@ -143,7 +140,7 @@ TEST_F(InitializeTest, InitializeFromExistingFile) {
       initialize_span_data(mmap_file, MmapSize::Small);
 
   // Verify the header got reset
-  std::shared_ptr<MutableSpanData> span_data = get_mutable_span_data(context);
+  MutableSpanData* span_data = get_mutable_span_data(context);
   EXPECT_EQ(0, span_data->count());
 
   // Verify the span data got cleared, otherwise adding into the slots the old
@@ -209,6 +206,7 @@ TEST_F(InitializeTest, InitializeBadPath) {
       initialize_span_data("no_such_dir/data.mmap", MmapSize::Medium);
 
   EXPECT_EQ(nullptr, context);
+  EXPECT_EQ(nullptr, get_mutable_span_data(context));
 }
 
 class RecoverSpansTest : public InitializeTest {};
@@ -398,7 +396,7 @@ TEST_F(RecoverSpansTest, RecoverFromMediumSize) {
   unspecified_context_t* context =
       initialize_span_data(mmap_file, MmapSize::Medium);
 
-  std::shared_ptr<MutableSpanData> span_data = get_mutable_span_data(context);
+  MutableSpanData* span_data = get_mutable_span_data(context);
   for (int i = 1; i <= 150; ++i) {
     span_data->add(simple_span(i));
   }
@@ -414,7 +412,7 @@ TEST_F(RecoverSpansTest, RecoverFromSparseData) {
   unspecified_context_t* context =
       initialize_span_data(mmap_file, MmapSize::Small);
 
-  std::shared_ptr<MutableSpanData> span_data = get_mutable_span_data(context);
+  MutableSpanData* span_data = get_mutable_span_data(context);
   span_data->add(simple_span(200, "span00"));
   span_data->add(simple_span(201, "span01"));
   span_data->add(simple_span(202, "span02", {{"key", "value"}}));
@@ -438,7 +436,7 @@ TEST_F(RecoverSpansTest, RecoverFromSaturatedData) {
   unspecified_context_t* context =
       initialize_span_data(mmap_file, MmapSize::Small);
 
-  std::shared_ptr<MutableSpanData> span_data = get_mutable_span_data(context);
+  MutableSpanData* span_data = get_mutable_span_data(context);
   std::uint64_t max_spans = mmap_config<MmapSize::Small>.max_spans;
   for (int i = 1; i <= max_spans; ++i) {
     span_data->add(simple_span(i));
@@ -460,7 +458,7 @@ TEST_F(InitializeDeathTest, InitializeTwiceDeathTest) {
   unspecified_context_t* context1 =
       initialize_span_data(mmap_file, MmapSize::Small);
 
-  std::shared_ptr<MutableSpanData> span_data1 = get_mutable_span_data(context1);
+  MutableSpanData* span_data1 = get_mutable_span_data(context1);
   span_data1->add(simple_span(100));
   span_data1->add(simple_span(101));
 

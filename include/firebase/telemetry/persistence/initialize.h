@@ -15,7 +15,6 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_INITIALIZE_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_INITIALIZE_H__
 
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -52,12 +51,13 @@ unspecified_context_t* initialize_span_data(const std::string& path,
                                             MmapSize target_size);
 
 // Returns the mutable span data, or nullptr if the context is nullptr
-std::shared_ptr<MutableSpanData> get_mutable_span_data(
-    unspecified_context_t* context);
+//
+// The pointer is only valid until the context is released
+MutableSpanData* get_mutable_span_data(unspecified_context_t* context);
 
 // Deletes the initialized environment, and sets the given context to nullptr
 //
-// It is the callers responsibility to clean up after itself
+// It is the caller's responsibility to clean up after itself
 void release_span_data(unspecified_context_t*& context);
 
 }  // namespace firebase::telemetry::persistence

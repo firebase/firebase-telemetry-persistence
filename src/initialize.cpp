@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,8 +47,8 @@ std::size_t get_aligned_size(MmapSize size) {
   return ((layout_size + page_size - 1) / page_size) * page_size;
 }
 
-bool should_do_recovery(const detail::ManagedMmap<detail::Header>& header,
-                        std::size_t mapped_size) {
+bool should_recover(const detail::ManagedMmap<detail::Header>& header,
+                    std::size_t mapped_size) {
   if (!detail::is_header_valid(header) ||
       !detail::is_header_version_current(header)) {
     return false;
@@ -71,6 +70,7 @@ std::vector<Span> copy_marked_spans(
       recovered_span_data.count(), recovered_span_data.max_count());
 
   std::vector<Span> spans;
+  spans.reserve(static_cast<std::size_t>(count));
   for (detail::index_t i = 0; i < count; ++i) {
     if (recovered_span_data.get_mark(i)) {
       spans.push_back(recovered_span_data.get(i));
@@ -87,16 +87,22 @@ class Context {
 public:
   explicit Context(SpanDataImpl span_data_impl)
       : span_data_impl_(std::move(span_data_impl)),
-        mutable_span_data_(std::make_shared<MutableSpanData>(span_data_impl_)) {
+        mutable_span_data_(span_data_impl_) {
   }
 
-  std::shared_ptr<MutableSpanData> mutable_span_data() {
-    return mutable_span_data_;
+  Context(const Context&) = delete;
+  Context& operator=(const Context&) = delete;
+
+  Context(Context&&) = delete;
+  Context& operator=(Context&&) = delete;
+
+  MutableSpanData* mutable_span_data() {
+    return &mutable_span_data_;
   }
 
 private:
   SpanDataImpl span_data_impl_;
-  std::shared_ptr<MutableSpanData> mutable_span_data_;
+  MutableSpanData mutable_span_data_;
 };
 
 }  // namespace detail
@@ -124,7 +130,7 @@ std::vector<Span> recover_spans(const std::string& path) {
       nullptr, file_size, PROT_READ, MAP_SHARED, fd, 0);
   close(fd);
 
-  if (!should_do_recovery(header, file_size)) {
+  if (!should_recover(header, file_size)) {
     return {};
   }
 
@@ -160,8 +166,7 @@ unspecified_context_t* initialize_span_data(const std::string& path,
   return new detail::Context(std::move(span_data_impl));
 }
 
-std::shared_ptr<MutableSpanData> get_mutable_span_data(
-    unspecified_context_t* context) {
+MutableSpanData* get_mutable_span_data(unspecified_context_t* context) {
   if (context == nullptr) {
     return nullptr;
   }
