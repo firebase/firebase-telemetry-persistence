@@ -36,14 +36,17 @@ public:
 
   // Walks the data from offset 0 and calls on_entry for every live entry, in
   // offset order. Stops at the terminator, the end of the data, or the first
-  // invalid Entry
+  // malformed Entry
   void recover(const OnEntry& on_entry) const;
 
   // Resets the arena to an empty state. Must be called once before insert
   void reset();
 
-  // The Entry at `offset`, which must be the start of an entry
-  Entry entry(offset_t offset) const;
+  // The Entry at `offset`, which must be the start of a block
+  Entry entry_at(offset_t offset) const;
+
+  // The offset one past the end of the data
+  offset_t end() const;
 
   // Mutable payload of the live entry at `offset`
   //
@@ -53,13 +56,13 @@ public:
             typename = std::enable_if_t<std::is_trivially_copyable_v<T>>>
   T& payload(offset_t offset);
 
-  // Read-only payload of the entry at `offset`
+  // Read-only payload of the live entry at `offset`
   template <typename T,
             typename = std::enable_if_t<std::is_trivially_copyable_v<T>>>
   const T& payload(offset_t offset) const;
 
   // Inserts a copy of `value` as a new entry and returns its offset, or
-  // `length` if it does not fit
+  // `end()` if it does not fit
   //
   // Must call reset before the first insert
   template <typename T,
@@ -75,9 +78,6 @@ public:
   void compact(const OnEntry& on_moved);
 
 private:
-  Entry* entry_at(offset_t offset);
-  const Entry* entry_at(offset_t offset) const;
-
   std::byte* payload_at(offset_t offset);
   const std::byte* payload_at(offset_t offset) const;
 
@@ -86,43 +86,43 @@ private:
   void write_terminator_at(offset_t offset);
 
   // Returns whether the Entry at `offset`, which must itself be in bounds,
-  // plus a `size` byte payload fits within the region
+  // plus a `size` byte payload fits within the data
   bool in_bounds(offset_t offset, std::uint32_t size) const;
 
-  // Returns whether the bytes at `offset` can be trusted as a valid Entry
-  bool is_valid_entry(offset_t offset) const;
+  // Returns whether recovery can trust the bytes at `offset` as an Entry
+  bool is_well_formed_entry(offset_t offset) const;
 
-  // Absorbs whatever follows the free block at `offset`
+  // Compacts whatever follows the free block at `free_block`
   //
   // - A live entry is moved left into the free block
   // - Another free block is coalesced into the free block
   // - The terminator turns the free block into the terminator
   //
-  // Returns the offset of the resulting free block, so a pass can continue
+  // Returns the offset of the resulting free block, so the walk can continue
   // For the terminator case, it returns the terminator's offset instead
-  offset_t compact_at(offset_t offset);
+  offset_t compact_at(offset_t free_block);
 
   std::byte* const data_;
   const std::size_t length_;
 
-  offset_t end_;         // Offset of the terminator, or length until reset
-  offset_t first_free_;  // Lowest free block, or length if none
+  offset_t terminator_;  // Offset of the terminator, or end() if there is none
+  offset_t first_free_;  // Lowest free block, or end() if none
 };
 
 // Implementation --------------------------------------------------------------
 
 template <typename T, typename>
 T& EntryArena::payload(offset_t offset) {
-  assert(offset < end_);
-  assert(entry_at(offset)->size == sizeof (T));
+  assert(offset < terminator_);
+  assert(entry_at(offset).size == sizeof (T));
 
   return *reinterpret_cast<T *>(payload_at(offset));
 }
 
 template <typename T, typename>
 const T& EntryArena::payload(offset_t offset) const {
-  assert(offset < end_);
-  assert(entry_at(offset)->size == sizeof (T));
+  assert(offset < terminator_);
+  assert(entry_at(offset).size == sizeof (T));
 
   return *reinterpret_cast<const T *>(payload_at(offset));
 }
@@ -134,24 +134,20 @@ offset_t EntryArena::insert(EntryTag tag, const T& value) {
   constexpr std::uint32_t size = static_cast<std::uint32_t>(sizeof (T));
   static_assert(size % 8 == 0);
 
-  offset_t offset = end_;
+  offset_t offset = terminator_;
   offset_t next = offset + sizeof (Entry) + size;
   if (next > length_) {
-    return length_;
+    return end();
   }
 
-  // Alignment means an exact fill leaves no room for a terminator
-  if (next < length_) {
-    write_entry_at(next, {EntryTag::Empty, 0});
-  }
+  write_terminator_at(next);
 
-  // If a crash occurs before the final assignment, this entry is left as a
-  // free block and will be skipped on recovery, nothing else will be lost
+  // If a crash occurs before the final write, this entry is left as a free
+  // block and will be skipped on recovery, nothing else will be lost
   write_entry_at(offset, {EntryTag::Empty, size});
   std::memcpy(payload_at(offset), &value, size);  // T is trivially copyable
   write_entry_at(offset, {tag, size});
 
-  end_ = next;
   return offset;
 }
 

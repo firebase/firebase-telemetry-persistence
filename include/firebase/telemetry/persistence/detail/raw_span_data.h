@@ -79,7 +79,7 @@ public:
   void remove_all();
 
 private:
-  static offset_t offset_at(index_t index);
+  static offset_t to_offset(index_t index);
 
   RawSpan<Size>& payload(index_t index);
   const RawSpan<Size>& payload(index_t index) const;
@@ -117,7 +117,7 @@ template <MmapSize Size>
 index_t RawSpanData<Size>::add(const Span& span) {
   index_t raw_index = count();
   assert(raw_index < max_count());
-  assert(arena_.entry(offset_at(raw_index)).tag == EntryTag::Empty);
+  assert(arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Empty);
 
   // If a crash occurs here, this span will be lost in the worst case. A
   // recovered span will never be inconsistent because the mark is written only
@@ -165,35 +165,35 @@ template <MmapSize Size>
 void RawSpanData<Size>::set_end_time(index_t raw_index,
                                      std::uint64_t end_time) {
   assert(raw_index < count());
-  assert(arena_.entry(offset_at(raw_index)).tag == EntryTag::Span);
+  assert(arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Span);
   payload(raw_index).end_time = end_time;
 }
 
 template <MmapSize Size>
 std::uint64_t RawSpanData<Size>::get_mark(index_t raw_index) const {
-  return arena_.entry(offset_at(raw_index)).tag == EntryTag::Span ? 1 : 0;
+  return arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Span ? 1 : 0;
 }
 
 template <MmapSize Size>
 const RawSpan<Size>& RawSpanData<Size>::get_raw_span(index_t raw_index) const {
-  assert(arena_.entry(offset_at(raw_index)).tag == EntryTag::Span);
+  assert(arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Span);
   return payload(raw_index);
 }
 
 template <MmapSize Size>
 Span RawSpanData<Size>::get(index_t raw_index) const {
-  assert(arena_.entry(offset_at(raw_index)).tag == EntryTag::Span);
+  assert(arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Span);
   return static_cast<Span>(payload(raw_index));
 }
 
 template <MmapSize Size>
 std::uint64_t RawSpanData<Size>::remove(index_t raw_index) {
   assert(raw_index < max_count());
-  assert(arena_.entry(offset_at(raw_index)).tag == EntryTag::Span);
+  assert(arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Span);
   assert(raw_index < layout_->header.active_span_count);
 
   std::uint64_t last_index = layout_->header.active_span_count - 1;
-  assert(arena_.entry(offset_at(last_index)).tag == EntryTag::Span);
+  assert(arena_.entry_at(to_offset(last_index)).tag == EntryTag::Span);
   if (raw_index == last_index) {
     layout_->get_marked_span(raw_index).unmark();
     layout_->header.active_span_count -= 1;
@@ -228,18 +228,18 @@ void RawSpanData<Size>::remove_all() {
 }
 
 template <MmapSize Size>
-offset_t RawSpanData<Size>::offset_at(index_t index) {
+offset_t RawSpanData<Size>::to_offset(index_t index) {
   return static_cast<offset_t>(index) * sizeof (MarkedSpan<Size>);
 }
 
 template <MmapSize Size>
 RawSpan<Size>& RawSpanData<Size>::payload(index_t index) {
-  return arena_.payload<RawSpan<Size>>(offset_at(index));
+  return arena_.payload<RawSpan<Size>>(to_offset(index));
 }
 
 template <MmapSize Size>
 const RawSpan<Size>& RawSpanData<Size>::payload(index_t index) const {
-  return arena_.payload<RawSpan<Size>>(offset_at(index));
+  return arena_.payload<RawSpan<Size>>(to_offset(index));
 }
 
 }  // namespace firebase::telemetry::persistence::detail
