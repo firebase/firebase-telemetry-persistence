@@ -83,24 +83,32 @@ private:
 
   void write_entry_at(offset_t offset, Entry entry);
 
-  void write_terminator_at(offset_t offset);
+  void place_terminator_at(offset_t offset);
 
   // Returns whether the Entry at `offset`, which must itself be in bounds,
   // plus a `size` byte payload fits within the data
-  bool in_bounds(offset_t offset, std::uint32_t size) const;
+  bool payload_fits(offset_t offset, std::uint32_t size) const;
 
   // Returns whether recovery can trust the bytes at `offset` as an Entry
   bool is_well_formed_entry(offset_t offset) const;
 
   // Compacts whatever follows the free block at `free_block`
   //
-  // - A live entry is moved left into the free block
+  // - A live entry is moved left into the free block, then on_moved is called
   // - Another free block is coalesced into the free block
   // - The terminator turns the free block into the terminator
   //
-  // Returns the offset of the resulting free block, so the walk can continue
-  // For the terminator case, it returns the terminator's offset instead
-  offset_t compact_at(offset_t free_block);
+  // Returns the offset of the resulting free block, or end() if it terminates
+  offset_t compact_at(offset_t free_block, const OnEntry& on_moved);
+
+  offset_t next_offset(offset_t offset) const;
+
+  // Grows the free block at `free_block` to also cover the block after it
+  void coalesce_with_next(offset_t free_block);
+
+  // Moves the live entry after the free block at `free_block` left into it
+  // Returns the offset of the free block that now follows the moved entry
+  offset_t move_next_entry_into(offset_t free_block);
 
   std::byte* const data_;
   const std::size_t length_;
@@ -114,6 +122,7 @@ private:
 template <typename T, typename>
 T& EntryArena::payload(offset_t offset) {
   assert(offset < terminator_);
+  assert(entry_at(offset).tag != EntryTag::Empty);
   assert(entry_at(offset).size == sizeof (T));
 
   return *reinterpret_cast<T *>(payload_at(offset));
@@ -122,6 +131,7 @@ T& EntryArena::payload(offset_t offset) {
 template <typename T, typename>
 const T& EntryArena::payload(offset_t offset) const {
   assert(offset < terminator_);
+  assert(entry_at(offset).tag != EntryTag::Empty);
   assert(entry_at(offset).size == sizeof (T));
 
   return *reinterpret_cast<const T *>(payload_at(offset));
@@ -140,7 +150,7 @@ offset_t EntryArena::insert(EntryTag tag, const T& value) {
     return end();
   }
 
-  write_terminator_at(next);
+  place_terminator_at(next);
 
   // If a crash occurs before the final write, this entry is left as a free
   // block and will be skipped on recovery, nothing else will be lost

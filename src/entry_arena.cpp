@@ -38,12 +38,12 @@ void EntryArena::recover(const OnEntry& on_entry) const {
     if (entry.tag != EntryTag::Empty) {
       on_entry(offset, entry);
     }
-    offset += sizeof (Entry) + entry.size;
+    offset = next_offset(offset);
   }
 }
 
 void EntryArena::reset() {
-  write_terminator_at(0);
+  place_terminator_at(0);
   first_free_ = end();
 }
 
@@ -72,30 +72,44 @@ void EntryArena::release(offset_t offset) {
 
 void EntryArena::compact(const OnEntry& on_moved) {
   while (first_free_ < terminator_) {
-    offset_t free_block = first_free_;
-    first_free_ = compact_at(first_free_);
-    Entry entry = entry_at(free_block);
-    if (entry.tag != EntryTag::Empty) {
-      on_moved(free_block, entry);
-    }
+    first_free_ = compact_at(first_free_, on_moved);
   }
 
   first_free_ = end();
 }
 
-offset_t EntryArena::compact_at(offset_t free_block) {
+offset_t EntryArena::compact_at(offset_t free_block, const OnEntry& on_moved) {
+  offset_t next = next_offset(free_block);
+
+  if (next >= terminator_) {
+    // Nothing is left to move, so the free block becomes the terminator
+    place_terminator_at(free_block);
+    return end();
+  }
+
+  if (entry_at(next).tag == EntryTag::Empty) {
+    // Two free blocks are coalesced into one at the same offset
+    coalesce_with_next(free_block);
+    return free_block;
+  }
+
+  offset_t destination = free_block;
+  offset_t moved_free_block = move_next_entry_into(destination);
+  on_moved(destination, entry_at(destination));
+
+  return moved_free_block;
+}
+
+offset_t EntryArena::next_offset(offset_t offset) const {
+  return offset + sizeof (Entry) + entry_at(offset).size;
+}
+
+void EntryArena::coalesce_with_next(offset_t free_block) {
   Entry free_block_entry = entry_at(free_block);
   assert(free_block_entry.tag == EntryTag::Empty);
   assert(free_block_entry.size > 0);  // The terminator has nothing after it
-  assert(in_bounds(free_block, free_block_entry.size));
 
-  offset_t next = free_block + sizeof (Entry) + free_block_entry.size;
-  if (next >= terminator_) {
-    write_terminator_at(free_block);
-    return terminator_;
-  }
-
-  Entry next_entry = entry_at(next);
+  Entry next_entry = entry_at(next_offset(free_block));
   assert(!is_terminator(next_entry));
 
   // If a crash occurs after this write, the free block covers the next block
@@ -103,33 +117,36 @@ offset_t EntryArena::compact_at(offset_t free_block) {
   std::uint32_t merged_size =
       free_block_entry.size + sizeof (Entry) + next_entry.size;
   write_entry_at(free_block, {EntryTag::Empty, merged_size});
+}
 
-  if (next_entry.tag == EntryTag::Empty) {
-    // Two free blocks are now coalesced into one, nothing was lost
-    return free_block;
-  }
+offset_t EntryArena::move_next_entry_into(offset_t free_block) {
+  // Read both blocks before the free block grows over the entry
+  offset_t next = next_offset(free_block);
+  Entry next_entry = entry_at(next);
+  assert(next_entry.tag != EntryTag::Empty);
+  std::uint32_t free_size = entry_at(free_block).size;
 
   // If a crash occurs during the move, only that entry is lost. The payload
   // is never read in a corrupt state because the entire block is marked free
-  std::memmove(data_ + free_block + sizeof (Entry),
-               data_ + next + sizeof (Entry), next_entry.size);
+  coalesce_with_next(free_block);
+  std::memmove(payload_at(free_block), payload_at(next), next_entry.size);
 
   // Keep data recoverable if a crash occurs after either of these writes
   offset_t moved_free_block = free_block + sizeof (Entry) + next_entry.size;
-  write_entry_at(moved_free_block, {EntryTag::Empty, free_block_entry.size});
+  write_entry_at(moved_free_block, {EntryTag::Empty, free_size});
   write_entry_at(free_block, next_entry);
 
   return moved_free_block;
 }
 
 std::byte* EntryArena::payload_at(offset_t offset) {
-  assert(in_bounds(offset, entry_at(offset).size));
+  assert(payload_fits(offset, entry_at(offset).size));
 
   return data_ + offset + sizeof (Entry);
 }
 
 const std::byte* EntryArena::payload_at(offset_t offset) const {
-  assert(in_bounds(offset, entry_at(offset).size));
+  assert(payload_fits(offset, entry_at(offset).size));
 
   return data_ + offset + sizeof (Entry);
 }
@@ -137,7 +154,7 @@ const std::byte* EntryArena::payload_at(offset_t offset) const {
 void EntryArena::write_entry_at(offset_t offset, Entry entry) {
   assert(offset % 8 == 0);
   assert(entry.size % 8 == 0);
-  assert(in_bounds(offset, entry.size));
+  assert(payload_fits(offset, entry.size));
 
   Entry* dest = reinterpret_cast<Entry *>(data_ + offset);
 
@@ -150,7 +167,7 @@ void EntryArena::write_entry_at(offset_t offset, Entry entry) {
   dest->tag = entry.tag;
 }
 
-void EntryArena::write_terminator_at(offset_t offset) {
+void EntryArena::place_terminator_at(offset_t offset) {
   assert(offset <= length_);
   if (offset < length_) {
     write_entry_at(offset, {EntryTag::Empty, 0});
@@ -158,7 +175,7 @@ void EntryArena::write_terminator_at(offset_t offset) {
   terminator_ = offset;
 }
 
-bool EntryArena::in_bounds(offset_t offset, std::uint32_t size) const {
+bool EntryArena::payload_fits(offset_t offset, std::uint32_t size) const {
   assert(offset + sizeof (Entry) <= length_);
   return size <= length_ - offset - sizeof (Entry);
 }
@@ -170,7 +187,7 @@ bool EntryArena::is_well_formed_entry(offset_t offset) const {
   Entry entry = entry_at(offset);
   return is_tag_valid(entry.tag)
       && entry.size % 8 == 0
-      && in_bounds(offset, entry.size);
+      && payload_fits(offset, entry.size);
 }
 
 }  // namespace firebase::telemetry::persistence::detail
