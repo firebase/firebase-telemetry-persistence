@@ -37,7 +37,6 @@ add_library(firebase-telemetry-persistence-objects OBJECT
         src/header.cpp
         src/initialize.cpp
         src/mutable_span_data.cpp
-        src/recovered_span_data.cpp
         src/span_data_impl.cpp
 )
 
@@ -118,11 +117,11 @@ if (NOT ANDROID OR BUILD_ANDROID_TESTS)
             tests/mutable_span_data_tests.cpp
             tests/page_size_tests.cpp
             tests/raw_span_data_tests.cpp
-            tests/recovered_span_data_tests.cpp
             tests/span_data_impl_tests.cpp
             tests/span_tests.cpp
     )
     target_link_libraries(unit_tests PRIVATE firebase-telemetry-persistence-objects GTest::gtest_main)
+    target_include_directories(unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
     if (NOT CMAKE_CROSSCOMPILING)
         include(GoogleTest)

@@ -16,10 +16,15 @@
 
 #include <cstddef>
 #include <utility>
+#include <vector>
 
 #include "firebase/telemetry/persistence/detail/header.h"
+#include "firebase/telemetry/persistence/detail/managed_mmap.h"
+#include "firebase/telemetry/persistence/detail/mmap_config.h"
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
-#include "test_utils.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
+#include "firebase/telemetry/persistence/span.h"
+#include "tests/test_utils.h"
 
 using namespace firebase::telemetry::persistence;
 using namespace firebase::telemetry::persistence::detail;
@@ -90,4 +95,33 @@ TEST(SpanDataImplTest, AttributeManipulation) {
 
   span_data.set_attribute_on_span(0, "key", "updated_val");
   EXPECT_EQ("updated_val", get_attribute(span_data.get(0), "key"));
+}
+
+TEST(SpanDataImplTest, RecoverMultipleSpans) {
+  SpanDataImpl span_data = make_span_data(MmapSize::Medium);
+  span_data.add(Span({1, 2}, 3, 4, 5, 0, "RecoverMe", {{"a", "b"}}));
+  span_data.add(simple_span(2, "RecoverMe2", {{"c", "d"}}));
+  span_data.add(simple_span(4, "RecoverMe3"));
+
+  std::vector<Span> recovered = span_data.recover();
+  ASSERT_EQ(3, recovered.size());
+  EXPECT_EQ(3, recovered[0].span_id());
+  EXPECT_EQ("RecoverMe", recovered[0].name());
+  EXPECT_EQ("b", get_attribute(recovered[0], "a"));
+
+  EXPECT_EQ("RecoverMe2", recovered[1].name());
+  EXPECT_EQ("d", get_attribute(recovered[1], "c"));
+
+  EXPECT_EQ("RecoverMe3", recovered[2].name());
+  EXPECT_TRUE(recovered[2].attributes().empty());
+}
+
+TEST(SpanDataImplDeathTest, GetRemovedSpanDeathTest) {
+  SpanDataImpl span_data = make_span_data(MmapSize::Small);
+  span_data.add(simple_span(100, "RecoverMe", {{"a", "b"}}));
+  span_data.add(simple_span(200, "DeleteMe", {{"c", "e"}}));
+  span_data.remove(1);
+
+  EXPECT_EQ("RecoverMe", span_data.get(0).name());
+  EXPECT_DEATH({ span_data.get(1); }, "tag == EntryTag::Span");
 }
