@@ -25,7 +25,9 @@
 #include <string>
 #include <vector>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/header.h"
+#include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/memory_layout.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
 #include "firebase/telemetry/persistence/detail/page_size.h"
@@ -427,6 +429,29 @@ TEST_F(RecoverSpansTest, RecoverFromSparseData) {
   std::vector<Span> recovered = recover_spans(mmap_file);
   ASSERT_EQ(2, recovered.size());
   EXPECT_EQ("span00", recovered[0].name());
+  EXPECT_EQ("span02", recovered[1].name());
+  EXPECT_EQ("value", get_attribute(recovered[1], "key"));
+}
+
+TEST_F(RecoverSpansTest, RecoverSkipsLeadingFreeBlock) {
+  persist_three_spans(MmapSize::Small);
+
+  // Replace the first entry with a free block and lower active_span_count to 2,
+  // so the third span sits past index `active_span_count - 1`
+  Header header = read_header(mmap_file);
+  header.active_span_count = 2;
+  overwrite_header(mmap_file, header);
+
+  Entry free_block{EntryTag::Empty, sizeof (RawSpan<MmapSize::Small>)};
+  std::fstream out(mmap_file, std::ios::binary | std::ios::in | std::ios::out);
+  out.seekp(static_cast<std::streamoff>(
+      offsetof(MemoryLayout<MmapSize::Small>, data)));
+  out.write(reinterpret_cast<const char *>(&free_block), sizeof free_block);
+  out.close();
+
+  std::vector<Span> recovered = recover_spans(mmap_file);
+  ASSERT_EQ(2, recovered.size());
+  EXPECT_EQ("span01", recovered[0].name());
   EXPECT_EQ("span02", recovered[1].name());
   EXPECT_EQ("value", get_attribute(recovered[1], "key"));
 }

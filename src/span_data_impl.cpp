@@ -12,19 +12,31 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "firebase/telemetry/persistence/detail/span_data_impl.h"
+
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
-#include "firebase/telemetry/persistence/detail/span_data_impl.h"
 #include "firebase/telemetry/persistence/detail/header.h"
+#include "firebase/telemetry/persistence/detail/managed_mmap.h"
+#include "firebase/telemetry/persistence/detail/raw_span_data.h"
+#include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
+#include "firebase/telemetry/persistence/span.h"
 
 namespace firebase::telemetry::persistence::detail {
 
 SpanDataImpl::SpanDataImpl(ManagedMmap<Header> header)
     : data_(make_data(std::move(header))) {}
+
+std::vector<Span> SpanDataImpl::recover() const {
+  return std::visit([](auto& d) { return d.recover(); }, data_);
+}
 
 std::uint64_t SpanDataImpl::count() const {
   return std::visit([](auto& d) { return d.count(); }, data_);

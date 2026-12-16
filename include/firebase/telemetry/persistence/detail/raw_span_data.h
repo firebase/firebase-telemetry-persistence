@@ -15,30 +15,37 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_RAW_SPAN_DATA_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_RAW_SPAN_DATA_H__
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "firebase/telemetry/persistence/detail/copy_string.h"
 #include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/entry_arena.h"
+#include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
+#include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/memory_layout.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
 #include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/span.h"
 
 namespace firebase::telemetry::persistence::detail {
-
-struct Header;
 
 // Represents the raw mmap backed span data
 template <MmapSize Size>
 class RawSpanData {
 public:
   explicit RawSpanData(ManagedMmap<MemoryLayout<Size>> layout);
+
+  // Recovers all active spans
+  std::vector<Span> recover() const;
 
   // Gets the number of active spans
   std::uint64_t count() const;
@@ -95,6 +102,22 @@ RawSpanData<Size>::RawSpanData(ManagedMmap<MemoryLayout<Size>> layout)
     : layout_(std::move(layout)),
       arena_(layout_->data, sizeof (layout_->data)) {
   assert(layout_.is_initialized());
+}
+
+template <MmapSize Size>
+std::vector<Span> RawSpanData<Size>::recover() const {
+  // A corrupt header can claim more spans than the layout can hold
+  std::size_t expected_span_count = static_cast<std::size_t>(
+      std::min<std::uint64_t>(count(), max_count()));
+
+  std::vector<Span> spans;
+  spans.reserve(expected_span_count);
+  arena_.recover([&](offset_t offset, Entry entry) {
+    if (entry.tag == EntryTag::Span && entry.size == sizeof (RawSpan<Size>)) {
+      spans.emplace_back(arena_.payload<RawSpan<Size>>(offset));
+    }
+  });
+  return spans;
 }
 
 template <MmapSize Size>

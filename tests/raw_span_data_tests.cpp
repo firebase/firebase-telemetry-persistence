@@ -15,11 +15,22 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
 #include <utility>
+#include <vector>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
+#include "firebase/telemetry/persistence/detail/entry_arena.h"
 #include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
+#include "firebase/telemetry/persistence/detail/marked_span.h"
+#include "firebase/telemetry/persistence/detail/memory_layout.h"
+#include "firebase/telemetry/persistence/detail/mmap_config.h"
 #include "firebase/telemetry/persistence/detail/raw_span_data.h"
+#include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
+#include "firebase/telemetry/persistence/span.h"
 #include "test_utils.h"
 
 using namespace firebase::telemetry::persistence;
@@ -177,6 +188,36 @@ TEST(RawSpanDataTest, AttributeReuseLimit) {
 
   std::size_t fail_idx = raw_data.set_attribute_on_span(0, "too_many", "val");
   EXPECT_EQ(max_attrs, fail_idx);
+}
+
+TEST(RawSpanDataTest, RecoverSkipsFreeNonSpanAndWrongSizedEntries) {
+  ManagedMmap<Header> header = make_header(MmapSize::Small);
+  reset_header(header, MmapSize::Small);
+  ManagedMmap<MemoryLayout<MmapSize::Small>> layout(std::move(header));
+
+  EntryArena arena(layout->data, sizeof (layout->data));
+  arena.reset();
+  arena.insert(EntryTag::Span,
+               simple_span(1, "First").to_raw_span<MmapSize::Small>());
+  offset_t removed = arena.insert(
+      EntryTag::Span,
+      simple_span(2, "Removed").to_raw_span<MmapSize::Small>());
+  arena.insert(EntryTag::Log, std::uint64_t{42});
+  arena.insert(EntryTag::Span, std::uint64_t{99});  // Wrong size for a RawSpan
+  arena.insert(EntryTag::Span,
+               simple_span(3, "Last", {{"k", "v"}})
+                   .to_raw_span<MmapSize::Small>());
+  arena.release(removed);
+
+  const RawSpanData<MmapSize::Small> raw_data(std::move(layout));
+  std::vector<Span> recovered = raw_data.recover();
+
+  ASSERT_EQ(2, recovered.size());
+  EXPECT_EQ(1, recovered[0].span_id());
+  EXPECT_EQ("First", recovered[0].name());
+  EXPECT_EQ(3, recovered[1].span_id());
+  EXPECT_EQ("Last", recovered[1].name());
+  EXPECT_EQ("v", get_attribute(recovered[1], "k"));
 }
 
 TEST(RawSpanDataDeathTest, AddWhenFullDeathTest) {

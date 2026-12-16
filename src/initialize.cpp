@@ -20,7 +20,6 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -31,10 +30,8 @@
 #include "firebase/telemetry/persistence/detail/memory_layout.h"
 #include "firebase/telemetry/persistence/detail/page_size.h"
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
-#include "firebase/telemetry/persistence/detail/types.h"
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/mutable_span_data.h"
-#include "firebase/telemetry/persistence/recovered_span_data.h"
 #include "firebase/telemetry/persistence/span.h"
 
 namespace firebase::telemetry::persistence {
@@ -49,8 +46,8 @@ std::size_t get_aligned_size(MmapSize size) {
 
 bool should_recover(const detail::ManagedMmap<detail::Header>& header,
                     std::size_t mapped_size) {
-  if (!detail::is_header_valid(header) ||
-      !detail::is_header_version_current(header)) {
+  if (!detail::is_header_valid(header)
+      || !detail::is_header_version_current(header)) {
     return false;
   }
 
@@ -59,24 +56,6 @@ bool should_recover(const detail::ManagedMmap<detail::Header>& header,
   }
 
   return header->active_span_count > 0;
-}
-
-std::vector<Span> copy_marked_spans(
-    const detail::SpanDataImpl& span_data_impl) {
-  RecoveredSpanData recovered_span_data(span_data_impl);
-
-  // A corrupt header can claim more spans than the layout has slots
-  detail::index_t count = std::min<detail::index_t>(
-      recovered_span_data.count(), recovered_span_data.max_count());
-
-  std::vector<Span> spans;
-  spans.reserve(static_cast<std::size_t>(count));
-  for (detail::index_t i = 0; i < count; ++i) {
-    if (recovered_span_data.get_mark(i)) {
-      spans.push_back(recovered_span_data.get(i));
-    }
-  }
-  return spans;
 }
 
 }  // namespace
@@ -134,7 +113,8 @@ std::vector<Span> recover_spans(const std::string& path) {
     return {};
   }
 
-  return copy_marked_spans(detail::SpanDataImpl(std::move(header)));
+  const detail::SpanDataImpl span_data_impl(std::move(header));
+  return span_data_impl.recover();
 }
 
 unspecified_context_t* initialize_span_data(const std::string& path,
@@ -177,7 +157,6 @@ MutableSpanData* get_mutable_span_data(unspecified_context_t* context) {
 void release_span_data(unspecified_context_t*& context) {
   if (context != nullptr) {
     delete context;
-    // Set the given context to nullptr
     context = nullptr;
   }
 }

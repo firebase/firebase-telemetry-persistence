@@ -19,9 +19,12 @@
 #include <cstdint>
 #include <string_view>
 #include <variant>
+#include <vector>
 
+#include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
 #include "firebase/telemetry/persistence/detail/raw_span_data.h"
+#include "firebase/telemetry/persistence/detail/types.h"
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/span.h"
 
@@ -31,6 +34,9 @@ namespace firebase::telemetry::persistence::detail {
 class SpanDataImpl {
 public:
   explicit SpanDataImpl(ManagedMmap<Header> header);
+
+  // Recovers all active spans
+  std::vector<Span> recover() const;
 
   // Gets the number of active spans
   std::uint64_t count() const;
@@ -85,4 +91,4 @@ private:
 
 }  // namespace firebase::telemetry::persistence::detail
 
-#endif  //__FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_SPAN_DATA_IMPL_H__
+#endif  // __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_SPAN_DATA_IMPL_H__
