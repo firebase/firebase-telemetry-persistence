@@ -35,7 +35,7 @@
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/mutable_span_data.h"
 #include "firebase/telemetry/persistence/span.h"
-#include "test_utils.h"
+#include "tests/test_utils.h"
 
 using namespace firebase::telemetry::persistence;
 using namespace detail;
@@ -161,6 +161,21 @@ TEST_F(InitializeTest, InitializeFromExistingFile) {
   EXPECT_EQ("span12", recovered[2].name());
 
   EXPECT_EQ(required_size(MmapSize::Small), file_size(mmap_file));
+}
+
+TEST_F(InitializeTest, InitializeFromExistingFileWithFewerSpans) {
+  persist_three_spans(MmapSize::Small);
+
+  unspecified_context_t* context =
+      initialize_span_data(mmap_file, MmapSize::Small);
+  get_mutable_span_data(context)->add(simple_span(200, "span10"));
+  release_span_data(context);
+
+  // Stale spans past the new terminator must not be recovered
+  std::vector<Span> recovered = recover_spans(mmap_file);
+  ASSERT_EQ(1, recovered.size());
+  EXPECT_EQ(200, recovered[0].span_id());
+  EXPECT_EQ("span10", recovered[0].name());
 }
 
 TEST_F(InitializeTest, InitializeFromSmallerSize) {

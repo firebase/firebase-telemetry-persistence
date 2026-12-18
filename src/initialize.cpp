@@ -141,7 +141,7 @@ unspecified_context_t* initialize_span_data(const std::string& path,
   // Reset the header first, so old spans never recover under the new layout
   reset_header(header, target_size);
   detail::SpanDataImpl span_data_impl(std::move(header));
-  span_data_impl.remove_all();
+  span_data_impl.reset();
 
   return new detail::Context(std::move(span_data_impl));
 }

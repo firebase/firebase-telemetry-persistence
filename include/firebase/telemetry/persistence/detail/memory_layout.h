@@ -15,14 +15,13 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_MEMORY_LAYOUT_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_MEMORY_LAYOUT_H__
 
-#include <cassert>
 #include <cstddef>
 #include <type_traits>
 
 #include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
-#include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 
 namespace firebase::telemetry::persistence::detail {
 
@@ -30,19 +29,7 @@ namespace firebase::telemetry::persistence::detail {
 template <MmapSize Size>
 struct __attribute__((packed)) MemoryLayout {
   Header header;
-  std::byte data[mmap_config<Size>.max_spans * sizeof (MarkedSpan<Size>)];
-
-  MarkedSpan<Size>& get_marked_span(index_t index) {
-    assert(index < mmap_config<Size>.max_spans);
-    return *reinterpret_cast<MarkedSpan<Size> *>(
-        data + index * sizeof (MarkedSpan<Size>));
-  }
-
-  const MarkedSpan<Size>& get_marked_span(index_t index) const {
-    assert(index < mmap_config<Size>.max_spans);
-    return *reinterpret_cast<const MarkedSpan<Size> *>(
-        data + index * sizeof (MarkedSpan<Size>));
-  }
+  std::byte data[mmap_config<Size>.max_spans * get_span_entry_size<Size>()];
 };
 
 inline std::size_t get_memory_layout_size(MmapSize mmap_size) {

@@ -20,6 +20,9 @@
 #include <cstdint>
 #include <cstring>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
+#include "firebase/telemetry/persistence/detail/types.h"
+
 namespace firebase::telemetry::persistence::detail {
 
 EntryArena::EntryArena(std::byte* data, std::size_t length)
@@ -28,6 +31,7 @@ EntryArena::EntryArena(std::byte* data, std::size_t length)
 }
 
 void EntryArena::recover(const OnEntry& on_entry) const {
+  assert(on_entry);
   offset_t offset = 0;
   while (is_well_formed_entry(offset)) {
     Entry entry = entry_at(offset);
@@ -38,7 +42,7 @@ void EntryArena::recover(const OnEntry& on_entry) const {
     if (entry.tag != EntryTag::Empty) {
       on_entry(offset, entry);
     }
-    offset = next_offset(offset);
+    offset += sizeof (Entry) + entry.size;
   }
 }
 
@@ -64,13 +68,14 @@ void EntryArena::release(offset_t offset) {
   Entry entry = entry_at(offset);
   assert(entry.tag != EntryTag::Empty);
 
-  // One store, so a crash leaves the entry either live or free
+  // Keeps size intact, so a crash leaves the entry either live or free
   write_entry_at(offset, {EntryTag::Empty, entry.size});
 
   first_free_ = std::min(first_free_, offset);
 }
 
 void EntryArena::compact(const OnEntry& on_moved) {
+  assert(on_moved);
   while (first_free_ < terminator_) {
     first_free_ = compact_at(first_free_, on_moved);
   }
@@ -114,8 +119,8 @@ void EntryArena::coalesce_with_next(offset_t free_block) {
 
   // If a crash occurs after this write, the free block covers the next block
   // and the walk skips over both. If it was a live entry, only that is lost
-  std::uint32_t merged_size =
-      free_block_entry.size + sizeof (Entry) + next_entry.size;
+  std::uint32_t merged_size = static_cast<std::uint32_t>(
+      free_block_entry.size + sizeof (Entry) + next_entry.size);
   write_entry_at(free_block, {EntryTag::Empty, merged_size});
 }
 

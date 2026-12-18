@@ -15,7 +15,6 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_ENTRY_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_ENTRY_H__
 
-#include <cstddef>
 #include <cstdint>
 
 namespace firebase::telemetry::persistence::detail {
@@ -43,20 +42,6 @@ inline bool is_tag_valid(EntryTag tag) {
 
 inline bool is_terminator(const Entry& entry) {
   return entry.tag == EntryTag::Empty && entry.size == 0;
-}
-
-// Returns a view of the entry at `data`, which must point into a writable mmap
-// with at least sizeof (Entry) bytes remaining. An unknown tag is healed to
-// Empty so the entry is skipped on recovery, and the file matches what was read
-inline Entry* read_entry(std::byte* data) {
-  if (data == nullptr) {
-    return nullptr;
-  }
-  Entry* entry = reinterpret_cast<Entry *>(data);
-  if (!is_tag_valid(entry->tag)) {
-    entry->tag = EntryTag::Empty;
-  }
-  return entry;
 }
 
 }  // namespace firebase::telemetry::persistence::detail

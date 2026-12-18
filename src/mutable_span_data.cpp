@@ -14,11 +14,13 @@
 
 #include "firebase/telemetry/persistence/mutable_span_data.h"
 
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
 #include "firebase/telemetry/persistence/detail/types.h"
 
@@ -60,7 +62,18 @@ void MutableSpanData::add(const Span& span) {
       remove(find_oldest_span_id(impl_, span_id_to_offset_));
     }
 
+    // TODO(mrober): Track free blocks and insert by offset to avoid compacting
     detail::offset_t offset = impl_.add(span);
+    if (offset == impl_.end()) {
+      impl_.compact([&](detail::offset_t new_offset, detail::Entry entry) {
+        if (entry.tag == detail::EntryTag::Span) {
+          span_id_to_offset_[impl_.get_span_id(new_offset)] = new_offset;
+        }
+      });
+      offset = impl_.add(span);
+    }
+
+    assert(offset != impl_.end());
     span_id_to_offset_.insert({span.span_id(), offset});
   }
 }
@@ -78,14 +91,8 @@ void MutableSpanData::remove(std::uint64_t span_id) {
   auto iterator = span_id_to_offset_.find(span_id);
   if (iterator != span_id_to_offset_.end()) {
     detail::offset_t offset = iterator->second;
-
-    // Swap the span with the last element, then update its offset
-    std::uint64_t moved_span_id = impl_.remove(offset);
-    if (moved_span_id > 0) {
-      span_id_to_offset_[moved_span_id] = offset;
-    }
-
-    span_id_to_offset_.erase(span_id);
+    span_id_to_offset_.erase(iterator);
+    impl_.remove(offset);
   }
 }
 

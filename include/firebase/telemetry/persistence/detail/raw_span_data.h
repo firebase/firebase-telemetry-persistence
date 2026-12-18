@@ -19,7 +19,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -53,10 +52,12 @@ public:
   // Gets the maximum number of active spans supported
   std::size_t max_count() const;
 
-  // Gets the raw mmap size of the memory layout
-  MmapSize size() const;
+  // The offset one past the end of the arena
+  offset_t end() const;
 
-  // Adds the span and returns its offset in the arena
+  // Adds the span and returns its offset, or `end()` if it does not fit
+  //
+  // Must call reset before the first add
   offset_t add(const Span& span);
 
   // Set an attribute on the raw span at `offset`, returns attr index
@@ -70,26 +71,23 @@ public:
   // Set the end time on the raw span at `offset`
   void set_end_time(offset_t offset, std::uint64_t end_time);
 
-  // Gets the mark at `offset`
-  mark_t get_mark(offset_t offset) const;
-
   // Gets the raw span at `offset`
   const RawSpan<Size>& get_raw_span(offset_t offset) const;
 
   // Copies and gets the span at `offset`
   Span get(offset_t offset) const;
 
-  // Clears the marked span at `offset` by moving the last active span into this
-  // slot. Returns the moved span id, or 0 if no span was moved
-  std::uint64_t remove(offset_t offset);
+  // Releases the span at `offset`
+  void remove(offset_t offset);
 
-  // Clears all the marked spans
-  void remove_all();
+  // Moves live entries left to reclaim released space, calling on_moved once
+  // per entry that moved
+  void compact(const OnEntry& on_moved);
+
+  // Resets the span data to an empty state. Must be called once before add
+  void reset();
 
 private:
-  static offset_t to_offset(index_t index);
-  static index_t to_index(offset_t offset);
-
   ManagedMmap<MemoryLayout<Size>> layout_;
   EntryArena arena_;  // View on `layout_`, must be declared after it
 };
@@ -101,6 +99,7 @@ RawSpanData<Size>::RawSpanData(ManagedMmap<MemoryLayout<Size>> layout)
     : layout_(std::move(layout)),
       arena_(layout_->data, sizeof (layout_->data)) {
   assert(layout_.is_initialized());
+  assert(layout_->header.mmap_size == Size);
 }
 
 template <MmapSize Size>
@@ -130,26 +129,22 @@ std::size_t RawSpanData<Size>::max_count() const {
 }
 
 template <MmapSize Size>
-MmapSize RawSpanData<Size>::size() const {
-  assert(layout_->header.mmap_size == Size);
-  return Size;
+offset_t RawSpanData<Size>::end() const {
+  return arena_.end();
 }
 
 template <MmapSize Size>
 offset_t RawSpanData<Size>::add(const Span& span) {
-  index_t raw_index = count();
-  assert(raw_index < max_count());
-  assert(arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Empty);
+  assert(count() < max_count());
 
-  // If a crash occurs here, this span will be lost in the worst case. A
-  // recovered span will never be inconsistent because the mark is written only
-  // after the entire raw span and the recovery process will skip unmarked spans
-  layout_->get_marked_span(raw_index).unmark();
-  layout_->get_marked_span(raw_index).span = span.to_raw_span<Size>();
-  layout_->get_marked_span(raw_index).mark();
-  layout_->header.active_span_count += 1;
+  // EntryArena::insert publishes the tag only after writing the new terminator
+  // and payload, so a crash here loses this span in the worst case
+  offset_t offset = arena_.insert(EntryTag::Span, span.to_raw_span<Size>());
+  if (offset != arena_.end()) {
+    layout_->header.active_span_count += 1;
+  }
 
-  return to_offset(raw_index);
+  return offset;
 }
 
 template <MmapSize Size>
@@ -185,14 +180,8 @@ std::size_t RawSpanData<Size>::set_attribute_on_span(offset_t offset,
 
 template <MmapSize Size>
 void RawSpanData<Size>::set_end_time(offset_t offset, std::uint64_t end_time) {
-  assert(to_index(offset) < count());
   assert(arena_.entry_at(offset).tag == EntryTag::Span);
   arena_.payload<RawSpan<Size>>(offset).end_time = end_time;
-}
-
-template <MmapSize Size>
-mark_t RawSpanData<Size>::get_mark(offset_t offset) const {
-  return arena_.entry_at(offset).tag == EntryTag::Span ? 1 : 0;
 }
 
 template <MmapSize Size>
@@ -208,56 +197,25 @@ Span RawSpanData<Size>::get(offset_t offset) const {
 }
 
 template <MmapSize Size>
-std::uint64_t RawSpanData<Size>::remove(offset_t offset) {
-  index_t raw_index = to_index(offset);
-  assert(raw_index < max_count());
-  assert(arena_.entry_at(to_offset(raw_index)).tag == EntryTag::Span);
-  assert(raw_index < layout_->header.active_span_count);
+void RawSpanData<Size>::remove(offset_t offset) {
+  assert(arena_.entry_at(offset).tag == EntryTag::Span);
+  assert(count() > 0);
 
-  std::uint64_t last_index = layout_->header.active_span_count - 1;
-  assert(arena_.entry_at(to_offset(last_index)).tag == EntryTag::Span);
-  if (raw_index == last_index) {
-    layout_->get_marked_span(raw_index).unmark();
-    layout_->header.active_span_count -= 1;
-    return 0;
-  }
-
-  // This is safe if a crash occurs anywhere in here. A recovered span will
-  // never be lost or inconsistent because the raw index's mark is cleared
-  // before the swap, and the swapped mark is written after the entire raw span
-  std::uint64_t last_span_id =
-      layout_->get_marked_span(last_index).span.span_id;
-  layout_->get_marked_span(raw_index).unmark();
-
-  layout_->get_marked_span(raw_index).span =
-      layout_->get_marked_span(last_index).span;
-
-  // If a crash occurs here, the last span will be duplicated in the worst case
-  // because the stale copy and swapped copy might both be marked
-  layout_->get_marked_span(raw_index).mark();
-  layout_->get_marked_span(last_index).unmark();
-
+  arena_.release(offset);
   layout_->header.active_span_count -= 1;
-
-  return last_span_id;
 }
 
 template <MmapSize Size>
-void RawSpanData<Size>::remove_all() {
+void RawSpanData<Size>::compact(const OnEntry& on_moved) {
+  arena_.compact(on_moved);
+}
+
+template <MmapSize Size>
+void RawSpanData<Size>::reset() {
+  // Zero active_span_count before resetting so a crash mid-reset
+  // never leaves stale entries recoverable
   layout_->header.active_span_count = 0;
-
-  std::memset(layout_->data, 0, sizeof (layout_->data));
-}
-
-template <MmapSize Size>
-offset_t RawSpanData<Size>::to_offset(index_t index) {
-  return static_cast<offset_t>(index) * sizeof (MarkedSpan<Size>);
-}
-
-template <MmapSize Size>
-index_t RawSpanData<Size>::to_index(offset_t offset) {
-  assert(offset % sizeof (MarkedSpan<Size>) == 0);
-  return static_cast<index_t>(offset / sizeof (MarkedSpan<Size>));
+  arena_.reset();
 }
 
 }  // namespace firebase::telemetry::persistence::detail

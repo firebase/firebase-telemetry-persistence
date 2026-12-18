@@ -45,6 +45,7 @@ TEST(SpanDataImplTest, SetAndGetSpan) {
   ManagedMmap<Header> header = make_header(MmapSize::Medium);
   reset_header(header, MmapSize::Medium);
   SpanDataImpl span_data(std::move(header));
+  span_data.reset();
 
   Span src = simple_span(1, "TestSpan", {{"k", "v"}}, 42);
 
@@ -54,7 +55,6 @@ TEST(SpanDataImplTest, SetAndGetSpan) {
   EXPECT_EQ("TestSpan", result.name());
   EXPECT_EQ("v", get_attribute(result, "k"));
 
-  EXPECT_GT(span_data.get_mark(offset), 0);
   EXPECT_EQ(1, span_data.get_span_id(offset));
   EXPECT_EQ(42, span_data.get_start_time(offset));
 }
@@ -70,6 +70,7 @@ TEST(SpanDataImplTest, ClearSpan) {
   ManagedMmap<Header> header = make_header(MmapSize::Large);
   reset_header(header, MmapSize::Large);
   SpanDataImpl span_data(std::move(header));
+  span_data.reset();
 
   Span src = simple_span(1, "ToClear");
   offset_t offset = span_data.add(src);
@@ -77,13 +78,15 @@ TEST(SpanDataImplTest, ClearSpan) {
   EXPECT_EQ("ToClear", span_data.get(offset).name());
 
   span_data.remove(offset);
-  EXPECT_EQ(0, span_data.get_mark(offset));
+  EXPECT_EQ(0, span_data.count());
+  EXPECT_TRUE(span_data.recover().empty());
 }
 
 TEST(SpanDataImplTest, AttributeManipulation) {
   ManagedMmap<Header> header = make_header(MmapSize::Small);
   reset_header(header, MmapSize::Small);
   SpanDataImpl span_data(std::move(header));
+  span_data.reset();
 
   Span src = simple_span(1, "AttrTest");
   offset_t offset = span_data.add(src);

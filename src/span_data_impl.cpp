@@ -22,6 +22,7 @@
 #include <variant>
 #include <vector>
 
+#include "firebase/telemetry/persistence/detail/entry_arena.h"
 #include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
 #include "firebase/telemetry/persistence/detail/raw_span_data.h"
@@ -46,8 +47,8 @@ std::size_t SpanDataImpl::max_count() const {
   return std::visit([](auto& d) { return d.max_count(); }, data_);
 }
 
-MmapSize SpanDataImpl::size() const {
-  return std::visit([](auto& d) { return d.size(); }, data_);
+offset_t SpanDataImpl::end() const {
+  return std::visit([](auto& d) { return d.end(); }, data_);
 }
 
 offset_t SpanDataImpl::add(const Span& span) {
@@ -79,20 +80,20 @@ std::uint64_t SpanDataImpl::get_start_time(offset_t offset) const {
       [offset](auto& d) { return d.get_raw_span(offset).start_time; }, data_);
 }
 
-mark_t SpanDataImpl::get_mark(offset_t offset) const {
-  return std::visit([offset](auto& d) { return d.get_mark(offset); }, data_);
-}
-
 Span SpanDataImpl::get(offset_t offset) const {
   return std::visit([offset](auto& d) { return d.get(offset); }, data_);
 }
 
-std::uint64_t SpanDataImpl::remove(offset_t offset) {
-  return std::visit([offset](auto& d) { return d.remove(offset); }, data_);
+void SpanDataImpl::remove(offset_t offset) {
+  std::visit([offset](auto& d) { d.remove(offset); }, data_);
 }
 
-void SpanDataImpl::remove_all() {
-  std::visit([](auto& d) { d.remove_all(); }, data_);
+void SpanDataImpl::compact(const OnEntry& on_moved) {
+  std::visit([&on_moved](auto& d) { d.compact(on_moved); }, data_);
+}
+
+void SpanDataImpl::reset() {
+  std::visit([](auto& d) { d.reset(); }, data_);
 }
 
 SpanDataImpl::DataVariant SpanDataImpl::make_data(ManagedMmap<Header> header) {

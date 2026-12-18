@@ -27,12 +27,18 @@
 
 namespace firebase::telemetry::persistence::detail {
 
+using OnEntry = std::function<void (offset_t offset, Entry entry)>;
+
 // Operates on the raw data bytes while keeping it recoverable after a crash
 class EntryArena {
 public:
-  using OnEntry = std::function<void (offset_t offset, Entry entry)>;
-
   EntryArena(std::byte* data, std::size_t length);
+
+  EntryArena(const EntryArena&) = delete;
+  EntryArena& operator=(const EntryArena&) = delete;
+
+  EntryArena(EntryArena&&) = default;
+  EntryArena& operator=(EntryArena&&) = delete;
 
   // Walks the data from offset 0 and calls on_entry for every live entry, in
   // offset order. Stops at the terminator, the end of the data, or the first
@@ -121,6 +127,7 @@ private:
 
 template <typename T, typename>
 T& EntryArena::payload(offset_t offset) {
+  static_assert(alignof(T) <= 8);
   assert(offset < terminator_);
   assert(entry_at(offset).tag != EntryTag::Empty);
   assert(entry_at(offset).size == sizeof (T));
@@ -130,6 +137,7 @@ T& EntryArena::payload(offset_t offset) {
 
 template <typename T, typename>
 const T& EntryArena::payload(offset_t offset) const {
+  static_assert(alignof(T) <= 8);
   assert(offset < terminator_);
   assert(entry_at(offset).tag != EntryTag::Empty);
   assert(entry_at(offset).size == sizeof (T));
@@ -145,11 +153,11 @@ offset_t EntryArena::insert(EntryTag tag, const T& value) {
   static_assert(size % 8 == 0);
 
   offset_t offset = terminator_;
-  offset_t next = offset + sizeof (Entry) + size;
-  if (next > length_) {
+  if (offset == length_ || !payload_fits(offset, size)) {
     return end();
   }
 
+  offset_t next = offset + sizeof (Entry) + size;
   place_terminator_at(next);
 
   // If a crash occurs before the final write, this entry is left as a free

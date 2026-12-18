@@ -22,6 +22,7 @@
 
 #include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/entry_arena.h"
+#include "firebase/telemetry/persistence/detail/types.h"
 
 using namespace firebase::telemetry::persistence;
 using namespace detail;
@@ -79,7 +80,7 @@ using Call = std::pair<offset_t, EntryTag>;
 
 // Records every callback so a test can assert exactly what compact or
 // recover reported, and nothing more
-EntryArena::OnEntry record_calls(std::vector<Call>& calls) {
+OnEntry record_calls(std::vector<Call>& calls) {
   return [&calls](offset_t offset, Entry entry) {
     calls.emplace_back(offset, entry.tag);
   };
