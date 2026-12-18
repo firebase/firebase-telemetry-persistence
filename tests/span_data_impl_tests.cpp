@@ -22,6 +22,7 @@
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
+#include "firebase/telemetry/persistence/detail/types.h"
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/span.h"
 #include "tests/test_utils.h"
@@ -47,15 +48,15 @@ TEST(SpanDataImplTest, SetAndGetSpan) {
 
   Span src = simple_span(1, "TestSpan", {{"k", "v"}}, 42);
 
-  span_data.add(src);
+  offset_t offset = span_data.add(src);
 
-  Span result = span_data.get(0);
+  Span result = span_data.get(offset);
   EXPECT_EQ("TestSpan", result.name());
   EXPECT_EQ("v", get_attribute(result, "k"));
 
-  EXPECT_GT(span_data.get_mark(0), 0);
-  EXPECT_EQ(1, span_data.get_span_id(0));
-  EXPECT_EQ(42, span_data.get_start_time(0));
+  EXPECT_GT(span_data.get_mark(offset), 0);
+  EXPECT_EQ(1, span_data.get_span_id(offset));
+  EXPECT_EQ(42, span_data.get_start_time(offset));
 }
 
 TEST(SpanDataImplTest, MaxSpanCount) {
@@ -71,12 +72,12 @@ TEST(SpanDataImplTest, ClearSpan) {
   SpanDataImpl span_data(std::move(header));
 
   Span src = simple_span(1, "ToClear");
-  span_data.add(src);
+  offset_t offset = span_data.add(src);
 
-  EXPECT_EQ("ToClear", span_data.get(0).name());
+  EXPECT_EQ("ToClear", span_data.get(offset).name());
 
-  span_data.remove(0);
-  EXPECT_EQ(0, span_data.get_mark(0));
+  span_data.remove(offset);
+  EXPECT_EQ(0, span_data.get_mark(offset));
 }
 
 TEST(SpanDataImplTest, AttributeManipulation) {
@@ -85,16 +86,17 @@ TEST(SpanDataImplTest, AttributeManipulation) {
   SpanDataImpl span_data(std::move(header));
 
   Span src = simple_span(1, "AttrTest");
-  span_data.add(src);
+  offset_t offset = span_data.add(src);
 
-  std::size_t attr_index = span_data.set_attribute_on_span(0, "key", "val");
+  std::size_t attr_index =
+      span_data.set_attribute_on_span(offset, "key", "val");
   EXPECT_LT(attr_index, mmap_config<MmapSize::Small>.max_attributes);
 
-  Span span = span_data.get(0);
+  Span span = span_data.get(offset);
   EXPECT_EQ("val", get_attribute(span, "key"));
 
-  span_data.set_attribute_on_span(0, "key", "updated_val");
-  EXPECT_EQ("updated_val", get_attribute(span_data.get(0), "key"));
+  span_data.set_attribute_on_span(offset, "key", "updated_val");
+  EXPECT_EQ("updated_val", get_attribute(span_data.get(offset), "key"));
 }
 
 TEST(SpanDataImplTest, RecoverMultipleSpans) {
@@ -118,10 +120,10 @@ TEST(SpanDataImplTest, RecoverMultipleSpans) {
 
 TEST(SpanDataImplDeathTest, GetRemovedSpanDeathTest) {
   SpanDataImpl span_data = make_span_data(MmapSize::Small);
-  span_data.add(simple_span(100, "RecoverMe", {{"a", "b"}}));
-  span_data.add(simple_span(200, "DeleteMe", {{"c", "e"}}));
-  span_data.remove(1);
+  offset_t first = span_data.add(simple_span(100, "RecoverMe", {{"a", "b"}}));
+  offset_t second = span_data.add(simple_span(200, "DeleteMe", {{"c", "e"}}));
+  span_data.remove(second);
 
-  EXPECT_EQ("RecoverMe", span_data.get(0).name());
-  EXPECT_DEATH({ span_data.get(1); }, "tag == EntryTag::Span");
+  EXPECT_EQ("RecoverMe", span_data.get(first).name());
+  EXPECT_DEATH({ span_data.get(second); }, "tag == EntryTag::Span");
 }

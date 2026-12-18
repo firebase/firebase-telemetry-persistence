@@ -31,7 +31,7 @@
 #include "firebase/telemetry/persistence/detail/types.h"
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/span.h"
-#include "test_utils.h"
+#include "tests/test_utils.h"
 
 using namespace firebase::telemetry::persistence;
 using namespace firebase::telemetry::persistence::detail;
@@ -54,12 +54,12 @@ TEST(RawSpanDataTest, SetAndGetSpan) {
 
   Span src = simple_span(1, "TestSpan", {{"k", "v"}});
 
-  raw_data.add(src);
+  offset_t offset = raw_data.add(src);
 
-  Span result = raw_data.get(0);
+  Span result = raw_data.get(offset);
   EXPECT_EQ("TestSpan", result.name());
   EXPECT_EQ("v", get_attribute(result, "k"));
-  EXPECT_GT(raw_data.get_mark(0), 0);
+  EXPECT_GT(raw_data.get_mark(offset), 0);
 }
 
 TEST(RawSpanDataTest, RemoveSpan) {
@@ -68,12 +68,12 @@ TEST(RawSpanDataTest, RemoveSpan) {
   RawSpanData<MmapSize::Small> raw_data(std::move(header));
 
   Span src = simple_span(1, "ToRemove");
-  raw_data.add(src);
+  offset_t offset = raw_data.add(src);
 
-  EXPECT_EQ("ToRemove", raw_data.get(0).name());
+  EXPECT_EQ("ToRemove", raw_data.get(offset).name());
 
-  raw_data.remove(0);
-  EXPECT_EQ(0, raw_data.get_mark(0));
+  raw_data.remove(offset);
+  EXPECT_EQ(0, raw_data.get_mark(offset));
 }
 
 TEST(RawSpanDataTest, RemoveSpanFirst) {
@@ -85,20 +85,20 @@ TEST(RawSpanDataTest, RemoveSpanFirst) {
   Span span2 = simple_span(200, "Span2");
   Span span3 = simple_span(300, "Span3");
 
-  raw_data.add(span1);
+  offset_t first = raw_data.add(span1);
   raw_data.add(span2);
-  raw_data.add(span3);
+  offset_t third = raw_data.add(span3);
   EXPECT_EQ(3, raw_data.count());
 
-  std::uint64_t moved_id = raw_data.remove(0);
+  std::uint64_t moved_id = raw_data.remove(first);
 
   EXPECT_EQ(300, moved_id);
   EXPECT_EQ(2, raw_data.count());
 
-  EXPECT_EQ(300, raw_data.get(0).span_id());
-  EXPECT_EQ("Span3", raw_data.get(0).name());
+  EXPECT_EQ(300, raw_data.get(first).span_id());
+  EXPECT_EQ("Span3", raw_data.get(first).name());
 
-  EXPECT_EQ(0, raw_data.get_mark(2));
+  EXPECT_EQ(0, raw_data.get_mark(third));
 }
 
 TEST(RawSpanDataTest, RemoveSpanMiddle) {
@@ -111,19 +111,19 @@ TEST(RawSpanDataTest, RemoveSpanMiddle) {
   Span span3 = simple_span(300, "Span3");
 
   raw_data.add(span1);
-  raw_data.add(span2);
-  raw_data.add(span3);
+  offset_t second = raw_data.add(span2);
+  offset_t third = raw_data.add(span3);
   EXPECT_EQ(3, raw_data.count());
 
-  std::uint64_t moved_id = raw_data.remove(1);
+  std::uint64_t moved_id = raw_data.remove(second);
 
   EXPECT_EQ(300, moved_id);
   EXPECT_EQ(2, raw_data.count());
 
-  EXPECT_EQ(300, raw_data.get(1).span_id());
-  EXPECT_EQ("Span3", raw_data.get(1).name());
+  EXPECT_EQ(300, raw_data.get(second).span_id());
+  EXPECT_EQ("Span3", raw_data.get(second).name());
 
-  EXPECT_EQ(0, raw_data.get_mark(2));
+  EXPECT_EQ(0, raw_data.get_mark(third));
 }
 
 TEST(RawSpanDataTest, RemoveSpanLast) {
@@ -136,19 +136,19 @@ TEST(RawSpanDataTest, RemoveSpanLast) {
   Span span3 = simple_span(300, "Span3");
 
   raw_data.add(span1);
-  raw_data.add(span2);
-  raw_data.add(span3);
+  offset_t second = raw_data.add(span2);
+  offset_t third = raw_data.add(span3);
   EXPECT_EQ(3, raw_data.count());
 
-  std::uint64_t moved_id = raw_data.remove(2);
+  std::uint64_t moved_id = raw_data.remove(third);
 
   EXPECT_EQ(0, moved_id);
   EXPECT_EQ(2, raw_data.count());
 
-  EXPECT_EQ(200, raw_data.get(1).span_id());
-  EXPECT_EQ("Span2", raw_data.get(1).name());
+  EXPECT_EQ(200, raw_data.get(second).span_id());
+  EXPECT_EQ("Span2", raw_data.get(second).name());
 
-  EXPECT_EQ(0, raw_data.get_mark(2));
+  EXPECT_EQ(0, raw_data.get_mark(third));
 }
 
 TEST(RawSpanDataTest, AttributeManipulation) {
@@ -157,16 +157,17 @@ TEST(RawSpanDataTest, AttributeManipulation) {
   RawSpanData<MmapSize::Small> raw_data(std::move(header));
 
   Span src = simple_span(1, "AttrTest");
-  raw_data.add(src);
+  offset_t offset = raw_data.add(src);
 
-  std::size_t attr_index = raw_data.set_attribute_on_span(0, "key", "val");
+  std::size_t attr_index =
+      raw_data.set_attribute_on_span(offset, "key", "val");
   EXPECT_LT(attr_index, mmap_config<MmapSize::Small>.max_attributes);
 
-  Span span = raw_data.get(0);
+  Span span = raw_data.get(offset);
   EXPECT_EQ("val", get_attribute(span, "key"));
 
-  raw_data.set_attribute_on_span(0, "key", "updated_val");
-  EXPECT_EQ("updated_val", get_attribute(raw_data.get(0), "key"));
+  raw_data.set_attribute_on_span(offset, "key", "updated_val");
+  EXPECT_EQ("updated_val", get_attribute(raw_data.get(offset), "key"));
 }
 
 TEST(RawSpanDataTest, AttributeReuseLimit) {
@@ -175,18 +176,19 @@ TEST(RawSpanDataTest, AttributeReuseLimit) {
   RawSpanData<MmapSize::Small> raw_data(std::move(header));
 
   Span src = simple_span(1, "LimitTest");
-  raw_data.add(src);
+  offset_t offset = raw_data.add(src);
 
   std::size_t max_attrs = mmap_config<MmapSize::Small>.max_attributes;
 
   for (std::size_t i = 0; i < max_attrs; ++i) {
-    raw_data.set_attribute_on_span(0, "k" + std::to_string(i), "v");
+    raw_data.set_attribute_on_span(offset, "k" + std::to_string(i), "v");
   }
 
-  auto raw1 = raw_data.get_raw_span(0);
+  auto raw1 = raw_data.get_raw_span(offset);
   EXPECT_EQ(max_attrs, raw1.attr_count);
 
-  std::size_t fail_idx = raw_data.set_attribute_on_span(0, "too_many", "val");
+  std::size_t fail_idx =
+      raw_data.set_attribute_on_span(offset, "too_many", "val");
   EXPECT_EQ(max_attrs, fail_idx);
 }
 

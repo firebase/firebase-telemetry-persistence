@@ -47,34 +47,35 @@ public:
   // Gets the raw mmap size of the memory layout
   MmapSize size() const;
 
-  // Adds the span and returns its raw index
-  index_t add(const Span& span);
+  // Adds the span and returns its offset in the arena
+  offset_t add(const Span& span);
 
-  // Set an attribute on the raw span at the given raw index, returns attr index
+  // Set an attribute on the raw span at `offset`, returns attr index
+  //
   // This does a linear scan. Local testing shows it's faster for under 42 attrs
   // Returns `max_attributes` if the attribute could not be set
-  index_t set_attribute_on_span(index_t raw_index,
-                                std::string_view key,
-                                std::string_view value);
+  std::size_t set_attribute_on_span(offset_t offset,
+                                    std::string_view key,
+                                    std::string_view value);
 
-  // Set the end time on the raw span at the given raw index
-  void set_end_time(index_t raw_index, std::uint64_t end_time);
+  // Set the end time on the raw span at `offset`
+  void set_end_time(offset_t offset, std::uint64_t end_time);
 
-  // Gets the span id at the raw index
-  std::uint64_t get_span_id(index_t raw_index) const;
+  // Gets the span id at `offset`
+  std::uint64_t get_span_id(offset_t offset) const;
 
-  // Gets the start time at the raw index
-  std::uint64_t get_start_time(index_t raw_index) const;
+  // Gets the start time at `offset`
+  std::uint64_t get_start_time(offset_t offset) const;
 
-  // Gets the mark at the raw index
-  mark_t get_mark(index_t raw_index) const;
+  // Gets the mark at `offset`
+  mark_t get_mark(offset_t offset) const;
 
-  // Copies and gets the span from the raw_index
-  Span get(index_t raw_index) const;
+  // Copies and gets the span at `offset`
+  Span get(offset_t offset) const;
 
-  // Clears the marked span at the raw index by moving the last active span
-  // into this slot. Returns the moved span id, or 0 if no span was moved
-  std::uint64_t remove(index_t raw_index);
+  // Clears the marked span at `offset` by moving the last active span into this
+  // slot. Returns the moved span id, or 0 if no span was moved
+  std::uint64_t remove(offset_t offset);
 
   // Clears all the marked spans
   void remove_all();

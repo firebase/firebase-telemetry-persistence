@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
 #include "firebase/telemetry/persistence/detail/types.h"
@@ -25,18 +26,24 @@ namespace firebase::telemetry::persistence {
 
 namespace {
 
-// Returns the span id with the earliest start time, break ties by lowest index
-std::uint64_t find_oldest_span_id(const detail::SpanDataImpl& impl) {
-  if (impl.count() == 0) {
-    return 0;
-  }
-  detail::index_t oldest_index = 0;
-  for (detail::index_t i = 1; i < impl.count(); ++i) {
-    if (impl.get_start_time(i) < impl.get_start_time(oldest_index)) {
-      oldest_index = i;
+// Returns the span id with the earliest start time, break ties by lowest offset
+std::uint64_t find_oldest_span_id(
+    const detail::SpanDataImpl& impl,
+    const std::unordered_map<std::uint64_t, detail::offset_t>&
+        span_id_to_offset) {
+  std::uint64_t oldest_span_id = 0;
+  std::uint64_t oldest_start_time = 0;
+  detail::offset_t oldest_offset = 0;
+  for (const auto& [span_id, offset] : span_id_to_offset) {
+    std::uint64_t start_time = impl.get_start_time(offset);
+    if (oldest_span_id == 0 || start_time < oldest_start_time
+        || (start_time == oldest_start_time && offset < oldest_offset)) {
+      oldest_span_id = span_id;
+      oldest_start_time = start_time;
+      oldest_offset = offset;
     }
   }
-  return impl.get_span_id(oldest_index);
+  return oldest_span_id;
 }
 
 }  // namespace
@@ -48,44 +55,44 @@ std::uint64_t MutableSpanData::count() const {
 }
 
 void MutableSpanData::add(const Span& span) {
-  if (span_id_to_index_.find(span.span_id()) == span_id_to_index_.end()) {
+  if (span_id_to_offset_.find(span.span_id()) == span_id_to_offset_.end()) {
     if (impl_.count() == impl_.max_count()) {
-      remove(find_oldest_span_id(impl_));
+      remove(find_oldest_span_id(impl_, span_id_to_offset_));
     }
 
-    detail::index_t raw_index = impl_.add(span);
-    span_id_to_index_.insert({span.span_id(), raw_index});
+    detail::offset_t offset = impl_.add(span);
+    span_id_to_offset_.insert({span.span_id(), offset});
   }
 }
 
 void MutableSpanData::set_attribute_on_span(std::uint64_t span_id,
                                             const std::string& key,
                                             const std::string& value) {
-  if (span_id_to_index_.find(span_id) != span_id_to_index_.end()) {
-    detail::index_t raw_index = span_id_to_index_.at(span_id);
-    impl_.set_attribute_on_span(raw_index, key, value);
+  auto iterator = span_id_to_offset_.find(span_id);
+  if (iterator != span_id_to_offset_.end()) {
+    impl_.set_attribute_on_span(iterator->second, key, value);
   }
 }
 
 void MutableSpanData::remove(std::uint64_t span_id) {
-  auto iterator = span_id_to_index_.find(span_id);
-  if (iterator != span_id_to_index_.end()) {
-    detail::index_t raw_index = iterator->second;
+  auto iterator = span_id_to_offset_.find(span_id);
+  if (iterator != span_id_to_offset_.end()) {
+    detail::offset_t offset = iterator->second;
 
-    // Swap the span with the last element, then update its index
-    std::uint64_t moved_span_id = impl_.remove(raw_index);
+    // Swap the span with the last element, then update its offset
+    std::uint64_t moved_span_id = impl_.remove(offset);
     if (moved_span_id > 0) {
-      span_id_to_index_[moved_span_id] = raw_index;
+      span_id_to_offset_[moved_span_id] = offset;
     }
 
-    span_id_to_index_.erase(span_id);
+    span_id_to_offset_.erase(span_id);
   }
 }
 
 void MutableSpanData::end(std::uint64_t span_id, std::uint64_t end_time) {
-  auto iterator = span_id_to_index_.find(span_id);
-  if (iterator != span_id_to_index_.end()) {
-    detail::index_t raw_index = iterator->second;
+  auto iterator = span_id_to_offset_.find(span_id);
+  if (iterator != span_id_to_offset_.end()) {
+    detail::offset_t offset = iterator->second;
 
     if (end_time == 0) {
       end_time = static_cast<std::uint64_t>(
@@ -94,7 +101,7 @@ void MutableSpanData::end(std::uint64_t span_id, std::uint64_t end_time) {
           ).count());
     }
 
-    impl_.set_end_time(raw_index, end_time);
+    impl_.set_end_time(offset, end_time);
   }
 }
 

@@ -151,6 +151,28 @@ TEST(MutableSpanDataTest, AddWhenFullPrunesEarliestStartTimeNotFirstAdded) {
   EXPECT_FALSE(found_last);  // Last added, but the earliest start time
 }
 
+TEST(MutableSpanDataTest, AddWhenFullBreaksStartTimeTiesByLowestOffset) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
+
+  for (std::uint64_t i = 1; i <= impl.max_count(); ++i) {
+    mutable_span_data.add(simple_span(i, "", {}, 500));
+  }
+
+  mutable_span_data.add(simple_span(999, "NewestSpan", {}, 500));
+
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(impl.max_count(), recovered.size());
+  bool found_1 = false;
+  bool found_999 = false;
+  for (const Span& span : recovered) {
+    if (span.span_id() == 1) found_1 = true;
+    if (span.span_id() == 999) found_999 = true;
+  }
+  EXPECT_FALSE(found_1);
+  EXPECT_TRUE(found_999);
+}
+
 TEST(MutableSpanDataTest, StressTest) {
   SpanDataImpl impl = make_span_data(MmapSize::Small);
   MutableSpanData mutable_span_data(impl);
