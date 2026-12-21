@@ -87,6 +87,9 @@ private:
   std::byte* payload_at(offset_t offset);
   const std::byte* payload_at(offset_t offset) const;
 
+  // Writes `entry` at `offset` in a crash-safe order
+  //
+  // Fenced, so subsequent writes cannot reorder ahead of it
   void write_entry_at(offset_t offset, Entry entry);
 
   void place_terminator_at(offset_t offset);

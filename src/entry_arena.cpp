@@ -15,6 +15,7 @@
 #include "firebase/telemetry/persistence/detail/entry_arena.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -168,8 +169,13 @@ void EntryArena::write_entry_at(offset_t offset, Entry entry) {
 
   // Keep data recoverable if a crash occurs after any of these assignments
   dest->tag = EntryTag::Empty;
+  std::atomic_thread_fence(std::memory_order_acq_rel);
   dest->size = entry.size;
-  dest->tag = entry.tag;
+  if (is_live(entry)) {
+    std::atomic_thread_fence(std::memory_order_acq_rel);
+    dest->tag = entry.tag;
+  }
+  std::atomic_thread_fence(std::memory_order_acq_rel);
 }
 
 void EntryArena::place_terminator_at(offset_t offset) {
