@@ -14,11 +14,16 @@
 
 #include "firebase/telemetry/persistence/mutable_span_data.h"
 
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
+#include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/span.h"
 
 namespace firebase::telemetry::persistence {
 
@@ -29,57 +34,47 @@ std::uint64_t MutableSpanData::count() const {
 }
 
 void MutableSpanData::add(const Span& span) {
-  if (span_id_to_index_.find(span.span_id()) == span_id_to_index_.end()) {
-    if (impl_.count() == impl_.max_count()) {
-      // Find the oldest span's span id
-      std::uint64_t oldest_span_id = 0;
-      detail::mark_t oldest_mark = UINT64_MAX;
-      for (std::uint64_t i = 0; i < impl_.count(); ++i) {
-        detail::mark_t mark = impl_.get_mark(i);
-        if (mark < oldest_mark) {
-          oldest_mark = mark;
-          oldest_span_id = impl_.get_span_id(i);
-        }
-      }
-      // Remove the oldest span if needed
-      if (oldest_span_id != 0) {
-        remove(oldest_span_id);
-      }
-    }
-
-    detail::index_t raw_index = impl_.add(span);
-    span_id_to_index_.insert({span.span_id(), raw_index});
+  if (span.span_id() == 0 || contains(span.span_id())) {
+    return;
   }
+
+  if (is_full()) {
+    evict_oldest_span();
+  }
+
+  // TODO(mrober): Track free blocks and insert by offset to avoid compacting
+  detail::offset_t offset = impl_.add(span);
+  if (!is_in_bounds(offset)) {
+    compact();
+    offset = impl_.add(span);
+  }
+
+  assert(is_in_bounds(offset));
+  span_id_to_offset_.insert({span.span_id(), offset});
 }
 
 void MutableSpanData::set_attribute_on_span(std::uint64_t span_id,
                                             const std::string& key,
                                             const std::string& value) {
-  if (span_id_to_index_.find(span_id) != span_id_to_index_.end()) {
-    detail::index_t raw_index = span_id_to_index_.at(span_id);
-    impl_.set_attribute_on_span(raw_index, key, value);
+  auto iterator = span_id_to_offset_.find(span_id);
+  if (iterator != span_id_to_offset_.end()) {
+    impl_.set_attribute_on_span(iterator->second, key, value);
   }
 }
 
 void MutableSpanData::remove(std::uint64_t span_id) {
-  auto iterator = span_id_to_index_.find(span_id);
-  if (iterator != span_id_to_index_.end()) {
-    detail::index_t raw_index = iterator->second;
-
-    // Swap the span with the last element, then update its index
-    std::uint64_t moved_span_id = impl_.remove(raw_index);
-    if (moved_span_id > 0) {
-      span_id_to_index_[moved_span_id] = raw_index;
-    }
-
-    span_id_to_index_.erase(span_id);
+  auto iterator = span_id_to_offset_.find(span_id);
+  if (iterator != span_id_to_offset_.end()) {
+    detail::offset_t offset = iterator->second;
+    span_id_to_offset_.erase(iterator);
+    impl_.remove(offset);
   }
 }
 
 void MutableSpanData::end(std::uint64_t span_id, std::uint64_t end_time) {
-  auto iterator = span_id_to_index_.find(span_id);
-  if (iterator != span_id_to_index_.end()) {
-    detail::index_t raw_index = iterator->second;
+  auto iterator = span_id_to_offset_.find(span_id);
+  if (iterator != span_id_to_offset_.end()) {
+    detail::offset_t offset = iterator->second;
 
     if (end_time == 0) {
       end_time = static_cast<std::uint64_t>(
@@ -88,8 +83,47 @@ void MutableSpanData::end(std::uint64_t span_id, std::uint64_t end_time) {
           ).count());
     }
 
-    impl_.set_end_time(raw_index, end_time);
+    impl_.set_end_time(offset, end_time);
   }
+}
+
+bool MutableSpanData::contains(std::uint64_t span_id) const {
+  return span_id_to_offset_.find(span_id) != span_id_to_offset_.end();
+}
+
+bool MutableSpanData::is_full() const {
+  return impl_.count() >= impl_.max_count();
+}
+
+bool MutableSpanData::is_in_bounds(detail::offset_t offset) const {
+  return offset < impl_.end();
+}
+
+void MutableSpanData::evict_oldest_span() {
+  // Evict the span with the earliest start time, breaking ties by lowest offset
+  std::uint64_t oldest_span_id = 0;
+  std::uint64_t oldest_start_time = 0;
+  detail::offset_t oldest_offset = 0;
+  for (const auto& [span_id, offset] : span_id_to_offset_) {
+    std::uint64_t start_time = impl_.get_start_time(offset);
+    if (oldest_span_id == 0
+        || start_time < oldest_start_time
+        || (start_time == oldest_start_time && offset < oldest_offset)) {
+      oldest_span_id = span_id;
+      oldest_start_time = start_time;
+      oldest_offset = offset;
+    }
+  }
+
+  remove(oldest_span_id);
+}
+
+void MutableSpanData::compact() {
+  impl_.compact([this](detail::offset_t new_offset, detail::Entry entry) {
+    if (detail::is_span(entry)) {
+      span_id_to_offset_[impl_.get_span_id(new_offset)] = new_offset;
+    }
+  });
 }
 
 }  // namespace firebase::telemetry::persistence

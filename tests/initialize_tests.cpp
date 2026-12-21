@@ -25,7 +25,9 @@
 #include <string>
 #include <vector>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/header.h"
+#include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/memory_layout.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
 #include "firebase/telemetry/persistence/detail/page_size.h"
@@ -33,7 +35,7 @@
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/mutable_span_data.h"
 #include "firebase/telemetry/persistence/span.h"
-#include "test_utils.h"
+#include "tests/test_utils.h"
 
 using namespace firebase::telemetry::persistence;
 using namespace detail;
@@ -159,6 +161,21 @@ TEST_F(InitializeTest, InitializeFromExistingFile) {
   EXPECT_EQ("span12", recovered[2].name());
 
   EXPECT_EQ(required_size(MmapSize::Small), file_size(mmap_file));
+}
+
+TEST_F(InitializeTest, InitializeFromExistingFileWithFewerSpans) {
+  persist_three_spans(MmapSize::Small);
+
+  unspecified_context_t* context =
+      initialize_span_data(mmap_file, MmapSize::Small);
+  get_mutable_span_data(context)->add(simple_span(200, "span10"));
+  release_span_data(context);
+
+  // Stale spans past the new terminator must not be recovered
+  std::vector<Span> recovered = recover_spans(mmap_file);
+  ASSERT_EQ(1, recovered.size());
+  EXPECT_EQ(200, recovered[0].span_id());
+  EXPECT_EQ("span10", recovered[0].name());
 }
 
 TEST_F(InitializeTest, InitializeFromSmallerSize) {
@@ -431,6 +448,29 @@ TEST_F(RecoverSpansTest, RecoverFromSparseData) {
   EXPECT_EQ("value", get_attribute(recovered[1], "key"));
 }
 
+TEST_F(RecoverSpansTest, RecoverSkipsLeadingFreeBlock) {
+  persist_three_spans(MmapSize::Small);
+
+  // Replace the first entry with a free block and lower active_span_count to 2,
+  // so the third span sits past index `active_span_count - 1`
+  Header header = read_header(mmap_file);
+  header.active_span_count = 2;
+  overwrite_header(mmap_file, header);
+
+  Entry free_block{EntryTag::Empty, sizeof (RawSpan<MmapSize::Small>)};
+  std::fstream out(mmap_file, std::ios::binary | std::ios::in | std::ios::out);
+  out.seekp(static_cast<std::streamoff>(
+      offsetof(MemoryLayout<MmapSize::Small>, data)));
+  out.write(reinterpret_cast<const char *>(&free_block), sizeof free_block);
+  out.close();
+
+  std::vector<Span> recovered = recover_spans(mmap_file);
+  ASSERT_EQ(2, recovered.size());
+  EXPECT_EQ("span01", recovered[0].name());
+  EXPECT_EQ("span02", recovered[1].name());
+  EXPECT_EQ("value", get_attribute(recovered[1], "key"));
+}
+
 TEST_F(RecoverSpansTest, RecoverFromSaturatedData) {
   // Set up the existing file and saturate it with max spans
   unspecified_context_t* context =
@@ -473,7 +513,7 @@ TEST_F(InitializeDeathTest, InitializeTwiceDeathTest) {
 
   // Expected to die because span_data1 tries to remove span 100 from slot 0,
   // but context2 has already cleared slot 0
-  EXPECT_DEATH({ span_data1->remove(100); }, "mark > 0");
+  EXPECT_DEATH({ span_data1->remove(100); }, "is_span");
 
   release_span_data(context1);
   release_span_data(context2);

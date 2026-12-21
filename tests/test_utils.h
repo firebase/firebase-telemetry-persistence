@@ -19,9 +19,10 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <utility>
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
@@ -47,7 +48,9 @@ inline ManagedMmap<Header> make_header(MmapSize size) {
 inline SpanDataImpl make_span_data(MmapSize size) {
   ManagedMmap<Header> header = make_header(size);
   reset_header(header, size);
-  return SpanDataImpl(std::move(header));
+  SpanDataImpl span_data(std::move(header));
+  span_data.reset();
+  return span_data;
 }
 
 inline std::string get_attribute(const Span& span, std::string_view key) {
@@ -66,4 +69,4 @@ inline Span simple_span(std::uint64_t span_id = 1, const std::string& name = "",
 
 }  // namespace firebase::telemetry::persistence::detail
 
-#endif  //__FIREBASE_TELEMETRY_PERSISTENCE_TEST_UTILS_H__
+#endif  // __FIREBASE_TELEMETRY_PERSISTENCE_TEST_UTILS_H__

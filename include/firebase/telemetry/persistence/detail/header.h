@@ -19,12 +19,12 @@
 #include <cstdint>
 
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
-#include "firebase/telemetry/persistence/detail/mmap_config.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 
 namespace firebase::telemetry::persistence::detail {
 
 // The most recent version of the header
-inline constexpr std::uint64_t header_version = 3;
+inline constexpr std::uint64_t header_version = 4;
 
 // A signature to identify a valid header
 inline constexpr std::uint64_t header_signature = 0x48535243ULL;

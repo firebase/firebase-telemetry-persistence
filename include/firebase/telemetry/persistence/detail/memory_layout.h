@@ -15,19 +15,27 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_MEMORY_LAYOUT_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_MEMORY_LAYOUT_H__
 
+#include <cstddef>
 #include <type_traits>
 
 #include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 
 namespace firebase::telemetry::persistence::detail {
+
+// Returns the byte size of the data buffer, sized to hold `max_spans` spans
+template <MmapSize Size>
+constexpr std::size_t get_data_size() {
+  return mmap_config<Size>.max_spans * get_span_entry_size<Size>();
+}
 
 // MemoryLayout defines the full binary structure of the mmap file
 template <MmapSize Size>
 struct __attribute__((packed)) MemoryLayout {
   Header header;
-  MarkedSpan<Size> marked_spans[mmap_config<Size>.max_spans];
+  std::byte data[get_data_size<Size>()];
 };
 
 inline std::size_t get_memory_layout_size(MmapSize mmap_size) {
@@ -43,9 +51,8 @@ inline std::size_t get_memory_layout_size(MmapSize mmap_size) {
 }
 
 // The header is not affected by the template, so we only need to verify once
-static_assert(
-    offsetof(MemoryLayout<MmapSize::Small>, marked_spans) % 8 == 0,
-    "Array `marked_spans` of struct `MemoryLayout` is not word-aligned");
+static_assert(offsetof(MemoryLayout<MmapSize::Small>, data) % 8 == 0,
+              "Array `data` of struct `MemoryLayout` is not word-aligned");
 static_assert(std::is_standard_layout_v<MemoryLayout<MmapSize::Small>>,
               "Struct `MemoryLayout` must have standard layout for mmap");
 static_assert(std::is_trivially_copyable_v<MemoryLayout<MmapSize::Small>>,

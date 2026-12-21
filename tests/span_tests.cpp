@@ -14,12 +14,19 @@
 
 #include <gtest/gtest.h>
 
-#include <utility>
-#include <vector>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
 
+#include "firebase/telemetry/persistence/detail/copy_string.h"
+#include "firebase/telemetry/persistence/detail/entry.h"
+#include "firebase/telemetry/persistence/detail/entry_arena.h"
+#include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/memory_layout.h"
+#include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/span.h"
-#include "test_utils.h"
+#include "tests/test_utils.h"
 
 using namespace firebase::telemetry::persistence;
 using namespace firebase::telemetry::persistence::detail;
@@ -107,15 +114,26 @@ TEST(SpanTest, ToRawSpanInSimulatedMmap) {
   // Simulate mmap by allocating the full layout size
   auto* layout = static_cast<MemoryLayout<MmapSize::Small> *>(
       std::malloc(sizeof (MemoryLayout<MmapSize::Small>)));
+  ASSERT_NE(nullptr, layout);
 
-  Span src({0, 0}, 1, 0, 0, 0, "MmapTest", {{"key", "value"}});
+  EntryArena arena(layout->data, sizeof (layout->data));
+  arena.reset();
+  for (std::uint64_t i = 1; i <= 3; ++i) {
+    arena.insert(EntryTag::Span,
+                 simple_span(i).to_raw_span<MmapSize::Small>());
+  }
 
-  layout->marked_spans[3].span = src.to_raw_span<MmapSize::Small>();
+  Span src({0, 0}, 4, 0, 0, 0, "MmapTest", {{"key", "value"}});
+  offset_t offset =
+      arena.insert(EntryTag::Span, src.to_raw_span<MmapSize::Small>());
+  ASSERT_NE(arena.end(), offset);
 
-  EXPECT_STREQ("MmapTest", layout->marked_spans[3].span.name);
-  EXPECT_EQ(1, layout->marked_spans[3].span.attr_count);
-  EXPECT_STREQ("key", layout->marked_spans[3].span.attributes[0].key);
-  EXPECT_STREQ("value", layout->marked_spans[3].span.attributes[0].value);
+  const RawSpan<MmapSize::Small>& raw =
+      arena.payload<RawSpan<MmapSize::Small>>(offset);
+  EXPECT_STREQ("MmapTest", raw.name);
+  EXPECT_EQ(1, raw.attr_count);
+  EXPECT_STREQ("key", raw.attributes[0].key);
+  EXPECT_STREQ("value", raw.attributes[0].value);
 
   std::free(layout);
 }

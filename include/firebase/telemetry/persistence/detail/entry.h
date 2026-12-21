@@ -20,38 +20,45 @@
 
 namespace firebase::telemetry::persistence::detail {
 
+// The kind of payload that follows an Entry
+enum class EntryTag : std::uint32_t {
+  Empty = 0,
+  Span = 1,
+  Log = 2
+};
+
 // Represents a single entry in the file-backed mmap data
 struct __attribute__((packed)) Entry {
-  enum class Tag : std::uint32_t {
-    Empty = 0,
-    Span = 1,
-    Log = 2
-  };
-
-  Tag tag;
+  EntryTag tag;
   std::uint32_t size;
 };
 
 static_assert(sizeof (Entry) == 8,
               "Size of struct `Entry` is not 8 bytes");
 
-inline bool is_tag_valid(Entry::Tag tag) {
-  // Tag::Log is the largest valid enum value
-  return tag <= Entry::Tag::Log;
+inline bool is_tag_valid(EntryTag tag) {
+  // EntryTag::Log is the largest valid enum value
+  return tag <= EntryTag::Log;
 }
 
-// Returns a view of the entry at `data`, which must point into a writable mmap
-// with at least sizeof (Entry) bytes remaining. An unknown tag is healed to
-// Empty so the entry is skipped on recovery, and the file matches what was read
-inline Entry* read_entry(std::byte* data) {
-  if (data == nullptr) {
-    return nullptr;
-  }
-  Entry* entry = reinterpret_cast<Entry *>(data);
-  if (!is_tag_valid(entry->tag)) {
-    entry->tag = Entry::Tag::Empty;
-  }
-  return entry;
+inline bool is_terminator(Entry entry) {
+  return entry.tag == EntryTag::Empty && entry.size == 0;
+}
+
+inline bool is_free_block(Entry entry) {
+  return entry.tag == EntryTag::Empty && entry.size > 0;
+}
+
+inline bool is_live(Entry entry) {
+  return entry.tag != EntryTag::Empty;
+}
+
+inline bool is_span(Entry entry) {
+  return entry.tag == EntryTag::Span;
+}
+
+inline std::size_t block_size(Entry entry) {
+  return sizeof (Entry) + entry.size;
 }
 
 }  // namespace firebase::telemetry::persistence::detail

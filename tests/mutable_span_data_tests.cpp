@@ -14,10 +14,17 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/mutable_span_data.h"
-#include "firebase/telemetry/persistence/recovered_span_data.h"
-#include "test_utils.h"
+#include "firebase/telemetry/persistence/span.h"
+#include "tests/test_utils.h"
 
 using namespace firebase::telemetry::persistence;
 using namespace detail;
@@ -28,17 +35,14 @@ TEST(MutableSpanDataTest, OverwriteSpan) {
   mutable_span_data.add(simple_span(100, "Original", {{"a", "b"}}));
   mutable_span_data.add(simple_span(100, "Overwrite", {{"c", "d"}}));
 
-  RecoveredSpanData recovered_span_data(impl);
-  EXPECT_EQ(1, recovered_span_data.count());
-  EXPECT_GT(recovered_span_data.get_mark(0), 0);
-  EXPECT_EQ(0, recovered_span_data.get_mark(1));
-
-  Span recovered = recovered_span_data.get(0);
-  EXPECT_EQ("Original", recovered.name());
-  EXPECT_EQ("b", get_attribute(recovered, "a"));
+  EXPECT_EQ(1, impl.count());
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(1, recovered.size());
+  EXPECT_EQ("Original", recovered[0].name());
+  EXPECT_EQ("b", get_attribute(recovered[0], "a"));
 }
 
-TEST(MutableSpanDataTest, SwapAndRemove) {
+TEST(MutableSpanDataTest, RemoveLeavesRemainingSpanMutable) {
   SpanDataImpl impl = make_span_data(MmapSize::Small);
   MutableSpanData mutable_span_data(impl);
 
@@ -51,50 +55,89 @@ TEST(MutableSpanDataTest, SwapAndRemove) {
   mutable_span_data.add(span3);
   EXPECT_EQ(3, mutable_span_data.count());
 
-  // Remove span 200, raw data swaps in span 300
+  // Remove span 200 without compacting; span 300 stays at its offset
   mutable_span_data.remove(200);
   EXPECT_EQ(2, mutable_span_data.count());
 
-  mutable_span_data.set_attribute_on_span(300, "swapped_key", "swapped_val");
+  mutable_span_data.set_attribute_on_span(300, "k3", "v3");
 
-  RecoveredSpanData recovered_span_data(impl);
-  EXPECT_EQ(2, recovered_span_data.count());
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(2, recovered.size());
+  EXPECT_EQ(100, recovered[0].span_id());
 
-  EXPECT_EQ(100, recovered_span_data.get(0).span_id());
+  EXPECT_EQ(300, recovered[1].span_id());
+  EXPECT_EQ("Span3", recovered[1].name());
+  EXPECT_EQ("v3", get_attribute(recovered[1], "k3"));
+}
 
-  Span recovered_span3 = recovered_span_data.get(1);
-  EXPECT_EQ(300, recovered_span3.span_id());
-  EXPECT_EQ("Span3", recovered_span3.name());
-  EXPECT_EQ("swapped_val", get_attribute(recovered_span3, "swapped_key"));
+TEST(MutableSpanDataTest, RemoveFirstKeepsRemainingSpansMutable) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
 
-  EXPECT_EQ(0, recovered_span_data.get_mark(2));
+  mutable_span_data.add(simple_span(100, "Span1"));
+  mutable_span_data.add(simple_span(200, "Span2"));
+  mutable_span_data.add(simple_span(300, "Span3"));
+
+  mutable_span_data.remove(100);
+  EXPECT_EQ(2, mutable_span_data.count());
+
+  mutable_span_data.set_attribute_on_span(200, "k2", "v2");
+  mutable_span_data.set_attribute_on_span(300, "k3", "v3");
+
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(2, recovered.size());
+  EXPECT_EQ(200, recovered[0].span_id());
+  EXPECT_EQ("v2", get_attribute(recovered[0], "k2"));
+  EXPECT_EQ(300, recovered[1].span_id());
+  EXPECT_EQ("v3", get_attribute(recovered[1], "k3"));
+}
+
+TEST(MutableSpanDataTest, RecoverAfterMutations) {
+  SpanDataImpl impl = make_span_data(MmapSize::Medium);
+  MutableSpanData mutable_span_data(impl);
+  mutable_span_data.add(simple_span(100, "RecoverMe", {{"a", "b"}}));
+  mutable_span_data.add(simple_span(200, "RecoverMe2", {{"c", "d"}}));
+  mutable_span_data.add(simple_span(300, "RecoverMe3"));
+
+  mutable_span_data.set_attribute_on_span(100, "new_key", "new_value");
+  mutable_span_data.set_attribute_on_span(100, "a", "new_value_for_a");
+  mutable_span_data.remove(200);
+  mutable_span_data.set_attribute_on_span(300, "e", "f");
+
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(2, recovered.size());
+  EXPECT_EQ("RecoverMe", recovered[0].name());
+  EXPECT_EQ("new_value_for_a", get_attribute(recovered[0], "a"));
+  EXPECT_EQ("new_value", get_attribute(recovered[0], "new_key"));
+
+  EXPECT_EQ("RecoverMe3", recovered[1].name());
+  EXPECT_EQ("f", get_attribute(recovered[1], "e"));
 }
 
 TEST(MutableSpanDataTest, AddWhenFullPrunes) {
   SpanDataImpl impl = make_span_data(MmapSize::Small);
   MutableSpanData mutable_span_data(impl);
 
-  // Fill the data
+  // Fill the data with start times in insertion order
   for (int i = 1; i <= impl.max_count(); ++i) {
-    Span src = simple_span(i, "Span_" + std::to_string(i));
+    Span src = simple_span(i, "Span_" + std::to_string(i), {}, i);
     mutable_span_data.add(src);
   }
   EXPECT_EQ(impl.max_count(), mutable_span_data.count());
 
   // Then add another one when full
-  mutable_span_data.add(simple_span(999, "NewestSpan"));
+  mutable_span_data.add(simple_span(999, "NewestSpan", {}, 999));
   EXPECT_EQ(impl.max_count(), mutable_span_data.count());
 
   mutable_span_data.set_attribute_on_span(1, "key", "should_be_ignored");
   mutable_span_data.set_attribute_on_span(999, "key", "updated_value");
 
-  RecoveredSpanData recovered_span_data(impl);
-  EXPECT_EQ(impl.max_count(), recovered_span_data.count());
+  std::vector<Span> recovered = impl.recover();
+  EXPECT_EQ(impl.max_count(), recovered.size());
 
   bool found_1 = false;
   bool found_999 = false;
-  for (index_t i = 0; i < recovered_span_data.count(); ++i) {
-    Span span = recovered_span_data.get(i);
+  for (const Span& span : recovered) {
     if (span.span_id() == 1) found_1 = true;
     if (span.span_id() == 999) {
       found_999 = true;
@@ -102,8 +145,85 @@ TEST(MutableSpanDataTest, AddWhenFullPrunes) {
     }
   }
 
-  EXPECT_FALSE(found_1);   // Span 1 was the oldest and should be pruned
+  EXPECT_FALSE(found_1);   // Span 1 had the earliest start time
   EXPECT_TRUE(found_999);  // Span 999 was just added and should be present
+}
+
+TEST(MutableSpanDataTest, AddWhenFullPrunesEarliestStartTimeNotFirstAdded) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
+
+  // Fill the data with start times in reverse insertion order, last is oldest
+  for (std::uint64_t i = 1; i <= impl.max_count(); ++i) {
+    mutable_span_data.add(simple_span(i, "", {}, 1000 - i));
+  }
+  std::uint64_t last_added = impl.max_count();
+
+  mutable_span_data.add(simple_span(999, "NewestSpan", {}, 2000));
+  EXPECT_EQ(impl.max_count(), mutable_span_data.count());
+
+  std::vector<Span> recovered = impl.recover();
+  bool found_first = false;
+  bool found_last = false;
+  for (const Span& span : recovered) {
+    std::uint64_t id = span.span_id();
+    if (id == 1) found_first = true;
+    if (id == last_added) found_last = true;
+  }
+
+  EXPECT_TRUE(found_first);  // First added, but not the earliest start time
+  EXPECT_FALSE(found_last);  // Last added, but the earliest start time
+}
+
+TEST(MutableSpanDataTest, AddWhenFullBreaksStartTimeTiesByLowestOffset) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
+
+  for (std::uint64_t i = 1; i <= impl.max_count(); ++i) {
+    mutable_span_data.add(simple_span(i, "", {}, 500));
+  }
+
+  mutable_span_data.add(simple_span(999, "NewestSpan", {}, 500));
+
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(impl.max_count(), recovered.size());
+  bool found_1 = false;
+  bool found_999 = false;
+  for (const Span& span : recovered) {
+    if (span.span_id() == 1) found_1 = true;
+    if (span.span_id() == 999) found_999 = true;
+  }
+  EXPECT_FALSE(found_1);
+  EXPECT_TRUE(found_999);
+}
+
+TEST(MutableSpanDataTest, AddCompactsLazilyWithoutEvictingWhenBelowMaxCount) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
+
+  std::size_t max_spans = impl.max_count();
+  for (std::uint64_t i = 1; i <= max_spans; ++i) {
+    mutable_span_data.add(simple_span(i, "", {}, i));
+  }
+  for (std::uint64_t i = 1; i <= 10; ++i) {
+    mutable_span_data.remove(i);
+  }
+  EXPECT_EQ(max_spans - 10, mutable_span_data.count());
+
+  // Arena reached the end, so this triggers compaction without evicting span 11
+  mutable_span_data.add(simple_span(max_spans + 1, "", {}, max_spans + 1));
+  EXPECT_EQ(max_spans - 9, mutable_span_data.count());
+
+  mutable_span_data.set_attribute_on_span(11, "k", "first");
+  mutable_span_data.set_attribute_on_span(max_spans, "k", "last");
+
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(max_spans - 9, recovered.size());
+  EXPECT_EQ(11, recovered.front().span_id());
+  EXPECT_EQ("first", get_attribute(recovered.front(), "k"));
+  EXPECT_EQ(max_spans, recovered[recovered.size() - 2].span_id());
+  EXPECT_EQ("last", get_attribute(recovered[recovered.size() - 2], "k"));
+  EXPECT_EQ(max_spans + 1, recovered.back().span_id());
 }
 
 TEST(MutableSpanDataTest, StressTest) {
@@ -112,20 +232,20 @@ TEST(MutableSpanDataTest, StressTest) {
 
   // Run 200 steps of adding 2 spans, and removing 1
   for (std::uint64_t i = 1; i <= 200; ++i) {
-    mutable_span_data.add(simple_span(2 * i - 1));
-    mutable_span_data.add(simple_span(2 * i));
+    mutable_span_data.add(simple_span(2 * i - 1, "", {}, 2 * i - 1));
+    mutable_span_data.add(simple_span(2 * i, "", {}, 2 * i));
     mutable_span_data.remove(i);
   }
 
-  RecoveredSpanData recovered(impl);
-  EXPECT_EQ(100, recovered.count());  // max_spans for Small size is 100
+  std::vector<Span> recovered = impl.recover();
+  EXPECT_EQ(100, recovered.size());  // max_spans for Small size is 100
 
   std::uint64_t min_id = UINT64_MAX;
   std::uint64_t max_id = 0;
   std::uint64_t sum_ids = 0;
 
-  for (index_t i = 0; i < recovered.count(); ++i) {
-    std::uint64_t id = recovered.get(i).span_id();
+  for (const Span& span : recovered) {
+    std::uint64_t id = span.span_id();
     if (id < min_id) {
       min_id = id;
     }
@@ -150,10 +270,20 @@ TEST(MutableSpanDataTest, EndSpanSetsEndTime) {
 
   mutable_span_data.end(100, /*end_time=*/2000);
 
-  RecoveredSpanData recovered(impl);
-  ASSERT_EQ(1, recovered.count());
+  std::vector<Span> recovered = impl.recover();
+  ASSERT_EQ(1, recovered.size());
+  EXPECT_EQ(100, recovered[0].span_id());
+  EXPECT_EQ(2000, recovered[0].end_time());
+}
 
-  Span recovered_span = recovered.get(0);
-  EXPECT_EQ(100, recovered_span.span_id());
-  EXPECT_EQ(2000, recovered_span.end_time());
+TEST(MutableSpanDataTest, AddZeroSpanIdIsIgnored) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
+
+  // Construct via RawSpan to bypass the debug assert in Span's constructor
+  RawSpan<MmapSize::Small> raw{};
+  mutable_span_data.add(Span(raw));
+
+  EXPECT_EQ(0, mutable_span_data.count());
+  EXPECT_TRUE(impl.recover().empty());
 }

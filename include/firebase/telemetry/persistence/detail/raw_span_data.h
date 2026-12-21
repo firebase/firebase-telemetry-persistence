@@ -15,21 +15,27 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_RAW_SPAN_DATA_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_RAW_SPAN_DATA_H__
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "firebase/telemetry/persistence/detail/copy_string.h"
+#include "firebase/telemetry/persistence/detail/entry.h"
+#include "firebase/telemetry/persistence/detail/entry_arena.h"
+#include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
+#include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/memory_layout.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
 #include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/span.h"
 
 namespace firebase::telemetry::persistence::detail {
-
-struct Header;
 
 // Represents the raw mmap backed span data
 template <MmapSize Size>
@@ -37,55 +43,84 @@ class RawSpanData {
 public:
   explicit RawSpanData(ManagedMmap<MemoryLayout<Size>> layout);
 
+  // Recovers all active spans
+  std::vector<Span> recover() const;
+
   // Gets the number of active spans
   std::uint64_t count() const;
 
   // Gets the maximum number of active spans supported
   std::size_t max_count() const;
 
-  // Gets the raw mmap size of the memory layout
-  MmapSize size() const;
+  // The offset one past the end of the arena
+  offset_t end() const;
 
-  // Adds the span and returns its raw index
-  index_t add(const Span& span);
+  // Adds the span and returns its offset, or `end()` if it does not fit
+  //
+  // Must call reset before the first add
+  offset_t add(const Span& span);
 
-  // Set an attribute on the raw span at the given raw index, returns attr index
+  // Set an attribute on the raw span at `offset`, returns attr index
+  //
   // This does a linear scan. Local testing shows it's faster for under 42 attrs
   // Returns `max_attributes` if the attribute could not be set
-  index_t set_attribute_on_span(index_t raw_index,
-                                std::string_view key,
-                                std::string_view value);
+  std::size_t set_attribute_on_span(offset_t offset,
+                                    std::string_view key,
+                                    std::string_view value);
 
-  // Set the end time on the raw span at the given raw index
-  void set_end_time(index_t raw_index, std::uint64_t end_time);
+  // Set the end time on the raw span at `offset`
+  void set_end_time(offset_t offset, std::uint64_t end_time);
 
-  // Gets the mark at the raw index
-  mark_t get_mark(index_t raw_index) const;
+  // Gets the raw span at `offset`
+  const RawSpan<Size>& get_raw_span(offset_t offset) const;
 
-  // Gets the raw span from the raw index
-  const RawSpan<Size>& get_raw_span(index_t raw_index) const;
+  // Copies and gets the span at `offset`
+  Span get(offset_t offset) const;
 
-  // Copies and gets the span from the raw_index
-  Span get(index_t raw_index) const;
+  // Releases the span at `offset`
+  void remove(offset_t offset);
 
-  // Clears the marked span at the raw index by moving the last active span
-  // into this slot. Returns the moved span id, or 0 if no span was moved
-  std::uint64_t remove(index_t raw_index);
+  // Moves live entries left to reclaim released space, calling on_moved once
+  // per entry that moved
+  void compact(const OnEntry& on_moved);
 
-  // Clears all the marked spans
-  void remove_all();
+  // Resets the span data to an empty state. Must be called once before add
+  void reset();
 
 private:
+  // Returns whether recovery can trust `entry` as a RawSpan<Size>
+  static bool is_well_formed_span(Entry entry);
+
+  RawSpan<Size>& raw_span_at(offset_t offset);
+
   ManagedMmap<MemoryLayout<Size>> layout_;
-  std::uint64_t mark_counter_ = 0;
+  EntryArena arena_;  // View on `layout_`, must be declared after it
 };
 
 // Implementation --------------------------------------------------------------
 
 template <MmapSize Size>
 RawSpanData<Size>::RawSpanData(ManagedMmap<MemoryLayout<Size>> layout)
-    : layout_(std::move(layout)) {
+    : layout_(std::move(layout)),
+      arena_(layout_->data, sizeof (layout_->data)) {
   assert(layout_.is_initialized());
+  assert(layout_->header.mmap_size == Size);
+}
+
+template <MmapSize Size>
+std::vector<Span> RawSpanData<Size>::recover() const {
+  // A corrupt header can claim more spans than the layout can hold
+  std::size_t expected_span_count = static_cast<std::size_t>(
+      std::min<std::uint64_t>(count(), max_count()));
+
+  std::vector<Span> spans;
+  spans.reserve(expected_span_count);
+  arena_.recover([&](offset_t offset, Entry entry) {
+    if (is_well_formed_span(entry)) {
+      spans.emplace_back(arena_.payload<RawSpan<Size>>(offset));
+    }
+  });
+  return spans;
 }
 
 template <MmapSize Size>
@@ -99,39 +134,34 @@ std::size_t RawSpanData<Size>::max_count() const {
 }
 
 template <MmapSize Size>
-MmapSize RawSpanData<Size>::size() const {
-  assert(layout_->header.mmap_size == Size);
-  return Size;
+offset_t RawSpanData<Size>::end() const {
+  return arena_.end();
 }
 
 template <MmapSize Size>
-index_t RawSpanData<Size>::add(const Span& span) {
-  index_t raw_index = count();
-  assert(raw_index < max_count());
-  assert(layout_->marked_spans[raw_index].mark == 0);
+offset_t RawSpanData<Size>::add(const Span& span) {
+  assert(count() < max_count());
 
-  // If a crash occurs here, this span will be lost in the worst case. A
-  // recovered span will never be inconsistent because the mark is written only
-  // after the entire raw span and the recovery process will skip unmarked spans
-  mark_counter_ += 1;
-  layout_->marked_spans[raw_index].mark = 0;
-  layout_->marked_spans[raw_index].span = span.to_raw_span<Size>();
-  layout_->marked_spans[raw_index].mark = mark_counter_;
-  layout_->header.active_span_count += 1;
+  // EntryArena::insert publishes the tag only after writing the new terminator
+  // and payload, so a crash here loses this span in the worst case
+  offset_t offset = arena_.insert(EntryTag::Span, span.to_raw_span<Size>());
+  if (offset != arena_.end()) {
+    layout_->header.active_span_count += 1;
+  }
 
-  return raw_index;
+  return offset;
 }
 
 template <MmapSize Size>
-index_t RawSpanData<Size>::set_attribute_on_span(index_t raw_index,
-                                                 std::string_view key,
-                                                 std::string_view value) {
-  RawSpan<Size>& raw_span = layout_->marked_spans[raw_index].span;
+std::size_t RawSpanData<Size>::set_attribute_on_span(offset_t offset,
+                                                     std::string_view key,
+                                                     std::string_view value) {
+  RawSpan<Size>& raw_span = raw_span_at(offset);
 
   // If a crash occurs here, this value will be lost in the worst case. An
   // attribute will never be inconsistent because the string is zeroed before
   // copying
-  for (index_t i = 0; i < raw_span.attr_count; ++i) {
+  for (std::size_t i = 0; i < raw_span.attr_count; ++i) {
     if (key_equals(key, raw_span.attributes[i].key)) {
       copy_string(value, raw_span.attributes[i].value);
       return i;
@@ -143,7 +173,7 @@ index_t RawSpanData<Size>::set_attribute_on_span(index_t raw_index,
   // copying the key and value. If the value is not copied, the attribute will
   // be ignored due to being empty when recovering from a crash
   if (raw_span.attr_count < mmap_config<Size>.max_attributes) {
-    index_t i = raw_span.attr_count;
+    std::size_t i = static_cast<std::size_t>(raw_span.attr_count);
     copy_string2(key, raw_span.attributes[i].key,
                  value, raw_span.attributes[i].value);
     raw_span.attr_count += 1;
@@ -154,69 +184,52 @@ index_t RawSpanData<Size>::set_attribute_on_span(index_t raw_index,
 }
 
 template <MmapSize Size>
-void RawSpanData<Size>::set_end_time(index_t raw_index,
-                                     std::uint64_t end_time) {
-  assert(raw_index < count());
-  assert(layout_->marked_spans[raw_index].mark > 0);
-  layout_->marked_spans[raw_index].span.end_time = end_time;
+void RawSpanData<Size>::set_end_time(offset_t offset, std::uint64_t end_time) {
+  raw_span_at(offset).end_time = end_time;
 }
 
 template <MmapSize Size>
-std::uint64_t RawSpanData<Size>::get_mark(index_t raw_index) const {
-  return layout_->marked_spans[raw_index].mark;
+const RawSpan<Size>& RawSpanData<Size>::get_raw_span(offset_t offset) const {
+  assert(is_span(arena_.entry_at(offset)));
+  return arena_.payload<RawSpan<Size>>(offset);
 }
 
 template <MmapSize Size>
-const RawSpan<Size>& RawSpanData<Size>::get_raw_span(index_t raw_index) const {
-  assert(layout_->marked_spans[raw_index].mark > 0);
-  return layout_->marked_spans[raw_index].span;
+Span RawSpanData<Size>::get(offset_t offset) const {
+  return static_cast<Span>(get_raw_span(offset));
 }
 
 template <MmapSize Size>
-Span RawSpanData<Size>::get(index_t raw_index) const {
-  assert(layout_->marked_spans[raw_index].mark > 0);
-  return static_cast<Span>(layout_->marked_spans[raw_index].span);
-}
+void RawSpanData<Size>::remove(offset_t offset) {
+  assert(is_span(arena_.entry_at(offset)));
+  assert(count() > 0);
 
-template <MmapSize Size>
-std::uint64_t RawSpanData<Size>::remove(index_t raw_index) {
-  assert(raw_index < max_count());
-  assert(layout_->marked_spans[raw_index].mark > 0);
-  assert(raw_index < layout_->header.active_span_count);
-
-  std::uint64_t last_index = layout_->header.active_span_count - 1;
-  assert(layout_->marked_spans[last_index].mark > 0);
-  if (raw_index == last_index) {
-    layout_->marked_spans[raw_index].mark = 0;
-    layout_->header.active_span_count -= 1;
-    return 0;
-  }
-
-  // This is safe if a crash occurs anywhere in here. A recovered span will
-  // never be lost or inconsistent because the raw index's mark is cleared
-  // before the swap, and the swapped mark is written after the entire raw span
-  std::uint64_t last_span_id = layout_->marked_spans[last_index].span.span_id;
-  std::uint64_t last_mark = layout_->marked_spans[last_index].mark;
-  layout_->marked_spans[raw_index].mark = 0;
-
-  layout_->marked_spans[raw_index].span =
-      layout_->marked_spans[last_index].span;
-
-  // If a crash occurs here, the last span will be duplicated in the worst case
-  // because the stale copy and swapped copy might both be marked
-  layout_->marked_spans[raw_index].mark = last_mark;
-  layout_->marked_spans[last_index].mark = 0;
-
+  arena_.release(offset);
   layout_->header.active_span_count -= 1;
-
-  return last_span_id;
 }
 
 template <MmapSize Size>
-void RawSpanData<Size>::remove_all() {
-  layout_->header.active_span_count = 0;
+void RawSpanData<Size>::compact(const OnEntry& on_moved) {
+  arena_.compact(on_moved);
+}
 
-  std::memset(layout_->marked_spans, 0, sizeof (layout_->marked_spans));
+template <MmapSize Size>
+void RawSpanData<Size>::reset() {
+  // Zero active_span_count before resetting so a crash mid-reset
+  // never leaves stale entries recoverable
+  layout_->header.active_span_count = 0;
+  arena_.reset();
+}
+
+template <MmapSize Size>
+bool RawSpanData<Size>::is_well_formed_span(Entry entry) {
+  return is_span(entry) && entry.size == sizeof (RawSpan<Size>);
+}
+
+template <MmapSize Size>
+RawSpan<Size>& RawSpanData<Size>::raw_span_at(offset_t offset) {
+  assert(is_span(arena_.entry_at(offset)));
+  return arena_.payload<RawSpan<Size>>(offset);
 }
 
 }  // namespace firebase::telemetry::persistence::detail

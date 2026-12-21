@@ -19,9 +19,13 @@
 #include <cstdint>
 #include <string_view>
 #include <variant>
+#include <vector>
 
+#include "firebase/telemetry/persistence/detail/entry_arena.h"
+#include "firebase/telemetry/persistence/detail/header.h"
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
 #include "firebase/telemetry/persistence/detail/raw_span_data.h"
+#include "firebase/telemetry/persistence/detail/types.h"
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/span.h"
 
@@ -32,43 +36,52 @@ class SpanDataImpl {
 public:
   explicit SpanDataImpl(ManagedMmap<Header> header);
 
+  // Recovers all active spans
+  std::vector<Span> recover() const;
+
   // Gets the number of active spans
   std::uint64_t count() const;
 
   // Gets the maximum number of active spans supported
   std::size_t max_count() const;
 
-  // Gets the raw mmap size of the memory layout
-  MmapSize size() const;
+  // The offset one past the end of the arena
+  offset_t end() const;
 
-  // Adds the span and returns its raw index
-  index_t add(const Span& span);
+  // Adds the span and returns its offset, or `end()` if it does not fit
+  //
+  // Must call reset before the first add
+  offset_t add(const Span& span);
 
-  // Set an attribute on the raw span at the given raw index, returns attr index
+  // Set an attribute on the raw span at `offset`, returns attr index
+  //
   // This does a linear scan. Local testing shows it's faster for under 42 attrs
   // Returns `max_attributes` if the attribute could not be set
-  index_t set_attribute_on_span(index_t raw_index,
-                                std::string_view key,
-                                std::string_view value);
+  std::size_t set_attribute_on_span(offset_t offset,
+                                    std::string_view key,
+                                    std::string_view value);
 
-  // Set the end time on the raw span at the given raw index
-  void set_end_time(index_t raw_index, std::uint64_t end_time);
+  // Set the end time on the raw span at `offset`
+  void set_end_time(offset_t offset, std::uint64_t end_time);
 
-  // Gets the span id at the raw index
-  std::uint64_t get_span_id(index_t raw_index) const;
+  // Gets the span id at `offset`
+  std::uint64_t get_span_id(offset_t offset) const;
 
-  // Gets the mark at the raw index
-  mark_t get_mark(index_t raw_index) const;
+  // Gets the start time at `offset`
+  std::uint64_t get_start_time(offset_t offset) const;
 
-  // Copies and gets the span from the raw_index
-  Span get(index_t raw_index) const;
+  // Copies and gets the span at `offset`
+  Span get(offset_t offset) const;
 
-  // Clears the marked span at the raw index by moving the last active span
-  // into this slot. Returns the moved span id, or 0 if no span was moved
-  std::uint64_t remove(index_t raw_index);
+  // Releases the span at `offset`
+  void remove(offset_t offset);
 
-  // Clears all the marked spans
-  void remove_all();
+  // Moves live entries left to reclaim released space, calling on_moved once
+  // per entry that moved
+  void compact(const OnEntry& on_moved);
+
+  // Resets the span data to an empty state. Must be called once before add
+  void reset();
 
 private:
   using DataVariant = std::variant<RawSpanData<MmapSize::Small>,
@@ -82,4 +95,4 @@ private:
 
 }  // namespace firebase::telemetry::persistence::detail
 
-#endif  //__FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_SPAN_DATA_IMPL_H__
+#endif  // __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_SPAN_DATA_IMPL_H__

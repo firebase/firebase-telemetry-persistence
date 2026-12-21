@@ -12,19 +12,32 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "firebase/telemetry/persistence/detail/span_data_impl.h"
+
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
-#include "firebase/telemetry/persistence/detail/span_data_impl.h"
+#include "firebase/telemetry/persistence/detail/entry_arena.h"
 #include "firebase/telemetry/persistence/detail/header.h"
+#include "firebase/telemetry/persistence/detail/managed_mmap.h"
+#include "firebase/telemetry/persistence/detail/raw_span_data.h"
+#include "firebase/telemetry/persistence/detail/types.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
+#include "firebase/telemetry/persistence/span.h"
 
 namespace firebase::telemetry::persistence::detail {
 
 SpanDataImpl::SpanDataImpl(ManagedMmap<Header> header)
     : data_(make_data(std::move(header))) {}
+
+std::vector<Span> SpanDataImpl::recover() const {
+  return std::visit([](auto& d) { return d.recover(); }, data_);
+}
 
 std::uint64_t SpanDataImpl::count() const {
   return std::visit([](auto& d) { return d.count(); }, data_);
@@ -34,52 +47,53 @@ std::size_t SpanDataImpl::max_count() const {
   return std::visit([](auto& d) { return d.max_count(); }, data_);
 }
 
-MmapSize SpanDataImpl::size() const {
-  return std::visit([](auto& d) { return d.size(); }, data_);
+offset_t SpanDataImpl::end() const {
+  return std::visit([](auto& d) { return d.end(); }, data_);
 }
 
-index_t SpanDataImpl::add(const Span& span) {
+offset_t SpanDataImpl::add(const Span& span) {
   return std::visit([&span](auto& d) { return d.add(span); }, data_);
 }
 
-index_t SpanDataImpl::set_attribute_on_span(index_t raw_index,
-                                            std::string_view key,
-                                            std::string_view value) {
+std::size_t SpanDataImpl::set_attribute_on_span(offset_t offset,
+                                                std::string_view key,
+                                                std::string_view value) {
   return std::visit(
-      [raw_index, key, value](auto& d) {
-        return d.set_attribute_on_span(raw_index, key, value);
+      [offset, key, value](auto& d) {
+        return d.set_attribute_on_span(offset, key, value);
       },
       data_);
 }
 
-void SpanDataImpl::set_end_time(index_t raw_index, std::uint64_t end_time) {
-  std::visit(
-      [raw_index, end_time](auto& d) { d.set_end_time(raw_index, end_time); },
-      data_);
+void SpanDataImpl::set_end_time(offset_t offset, std::uint64_t end_time) {
+  std::visit([offset, end_time](auto& d) { d.set_end_time(offset, end_time); },
+             data_);
 }
 
-std::uint64_t SpanDataImpl::get_span_id(index_t raw_index) const {
+std::uint64_t SpanDataImpl::get_span_id(offset_t offset) const {
   return std::visit(
-      [raw_index](auto& d) { return d.get_raw_span(raw_index).span_id; },
-      data_);
+      [offset](auto& d) { return d.get_raw_span(offset).span_id; }, data_);
 }
 
-mark_t SpanDataImpl::get_mark(index_t raw_index) const {
-  return std::visit([raw_index](auto& d) { return d.get_mark(raw_index); },
-                    data_);
+std::uint64_t SpanDataImpl::get_start_time(offset_t offset) const {
+  return std::visit(
+      [offset](auto& d) { return d.get_raw_span(offset).start_time; }, data_);
 }
 
-Span SpanDataImpl::get(index_t raw_index) const {
-  return std::visit([raw_index](auto& d) { return d.get(raw_index); }, data_);
+Span SpanDataImpl::get(offset_t offset) const {
+  return std::visit([offset](auto& d) { return d.get(offset); }, data_);
 }
 
-std::uint64_t SpanDataImpl::remove(index_t raw_index) {
-  return std::visit([raw_index](auto& d) { return d.remove(raw_index); },
-                    data_);
+void SpanDataImpl::remove(offset_t offset) {
+  std::visit([offset](auto& d) { d.remove(offset); }, data_);
 }
 
-void SpanDataImpl::remove_all() {
-  std::visit([](auto& d) { d.remove_all(); }, data_);
+void SpanDataImpl::compact(const OnEntry& on_moved) {
+  std::visit([&on_moved](auto& d) { d.compact(on_moved); }, data_);
+}
+
+void SpanDataImpl::reset() {
+  std::visit([](auto& d) { d.reset(); }, data_);
 }
 
 SpanDataImpl::DataVariant SpanDataImpl::make_data(ManagedMmap<Header> header) {

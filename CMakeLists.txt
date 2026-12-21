@@ -33,10 +33,10 @@ if (ENABLE_FRAME_POINTER OR ENABLE_ASAN)
 endif ()
 
 add_library(firebase-telemetry-persistence-objects OBJECT
+        src/entry_arena.cpp
         src/header.cpp
         src/initialize.cpp
         src/mutable_span_data.cpp
-        src/recovered_span_data.cpp
         src/span_data_impl.cpp
 )
 
@@ -108,6 +108,7 @@ if (NOT ANDROID OR BUILD_ANDROID_TESTS)
 
     add_executable(unit_tests
             tests/copy_string_tests.cpp
+            tests/entry_arena_tests.cpp
             tests/entry_tests.cpp
             tests/header_tests.cpp
             tests/initialize_tests.cpp
@@ -116,11 +117,11 @@ if (NOT ANDROID OR BUILD_ANDROID_TESTS)
             tests/mutable_span_data_tests.cpp
             tests/page_size_tests.cpp
             tests/raw_span_data_tests.cpp
-            tests/recovered_span_data_tests.cpp
             tests/span_data_impl_tests.cpp
             tests/span_tests.cpp
     )
     target_link_libraries(unit_tests PRIVATE firebase-telemetry-persistence-objects GTest::gtest_main)
+    target_include_directories(unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
     if (NOT CMAKE_CROSSCOMPILING)
         include(GoogleTest)

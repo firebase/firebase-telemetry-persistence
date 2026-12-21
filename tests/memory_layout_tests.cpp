@@ -26,5 +26,14 @@ TEST(MemoryLayoutTest, EnforceTotalSizes) {
   EXPECT_EQ(24704032, sizeof (detail::MemoryLayout<MmapSize::Large>));
 
   // If the memory layout changes, the header version must change too
-  EXPECT_EQ(3, detail::header_version);
+  EXPECT_EQ(4, detail::header_version);
+}
+
+TEST(MemoryLayoutTest, DataSizeMatchesLayoutData) {
+  EXPECT_EQ(sizeof (detail::MemoryLayout<MmapSize::Small>::data),
+            detail::get_data_size<MmapSize::Small>());
+  EXPECT_EQ(sizeof (detail::MemoryLayout<MmapSize::Medium>::data),
+            detail::get_data_size<MmapSize::Medium>());
+  EXPECT_EQ(sizeof (detail::MemoryLayout<MmapSize::Large>::data),
+            detail::get_data_size<MmapSize::Large>());
 }

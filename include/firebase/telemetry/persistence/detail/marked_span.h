@@ -15,9 +15,12 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_MARKED_SPAN_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_MARKED_SPAN_H__
 
+#include <cstddef>
 #include <cstdint>
 
+#include "firebase/telemetry/persistence/detail/entry.h"
 #include "firebase/telemetry/persistence/detail/mmap_config.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 
 namespace firebase::telemetry::persistence::detail {
 
@@ -41,12 +44,11 @@ struct __attribute__((packed)) RawSpan {
   RawAttribute attributes[mmap_config<Size>.max_attributes];
 };
 
-// Represents a marked span, the raw data unit in file-backed mmap data
+// Returns the byte size of a span entry, including its Entry header
 template <MmapSize Size>
-struct __attribute__((packed)) MarkedSpan {
-  std::uint64_t mark;
-  RawSpan<Size> span;
-};
+constexpr std::size_t get_span_entry_size() {
+  return sizeof (Entry) + sizeof (RawSpan<Size>);
+}
 
 static_assert(sizeof (RawAttribute) % 8 == 0,
               "Size of struct `Attribute` is not word-aligned");
@@ -55,11 +57,8 @@ static_assert(sizeof (RawSpan<MmapSize::Small>) % 8 == 0,
 static_assert(
     offsetof(RawSpan<MmapSize::Small>, attr_count) % 8 == 0,
     "Member variable `attr_count` of struct `RawSpan` is not word-aligned");
-static_assert(
-    offsetof(MarkedSpan<MmapSize::Small>, span) % 8 == 0,
-    "Member variable `span` of struct `MarkedSpan` is not word-aligned");
-static_assert(sizeof (MarkedSpan<MmapSize::Small>) % 8 == 0,
-              "Size of struct `MarkedSpan` is not word-aligned");
+static_assert(get_span_entry_size<MmapSize::Small>() % 8 == 0,
+              "Size of span entry is not word-aligned");
 
 }  // namespace firebase::telemetry::persistence::detail
 
