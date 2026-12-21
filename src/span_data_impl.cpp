@@ -71,8 +71,8 @@ void SpanDataImpl::set_end_time(offset_t offset, std::uint64_t end_time) {
 }
 
 std::uint64_t SpanDataImpl::get_span_id(offset_t offset) const {
-  return std::visit([offset](auto& d) { return d.get_raw_span(offset).span_id; },
-                    data_);
+  return std::visit(
+      [offset](auto& d) { return d.get_raw_span(offset).span_id; }, data_);
 }
 
 std::uint64_t SpanDataImpl::get_start_time(offset_t offset) const {
