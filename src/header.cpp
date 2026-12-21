@@ -45,10 +45,10 @@ bool is_header_version_current(const ManagedMmap<Header>& header) {
 void reset_header(ManagedMmap<Header>& header, MmapSize mmap_size) {
   if (header.is_initialized()) {
     header->active_span_count = 0;
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_acq_rel);
     header->mmap_size = mmap_size;
     header->version = header_version;
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_acq_rel);
     header->signature = header_signature;
   }
 }

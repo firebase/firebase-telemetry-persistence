@@ -177,7 +177,7 @@ std::size_t RawSpanData<Size>::set_attribute_on_span(offset_t offset,
     std::size_t i = static_cast<std::size_t>(raw_span.attr_count);
     copy_string2(key, raw_span.attributes[i].key,
                  value, raw_span.attributes[i].value);
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_acq_rel);
     raw_span.attr_count += 1;
     return i;
   }
@@ -220,7 +220,7 @@ void RawSpanData<Size>::reset() {
   // Zero active_span_count before resetting so a crash mid-reset
   // never leaves stale entries recoverable
   layout_->header.active_span_count = 0;
-  std::atomic_thread_fence(std::memory_order_seq_cst);
+  std::atomic_thread_fence(std::memory_order_acq_rel);
   arena_.reset();
 }
 

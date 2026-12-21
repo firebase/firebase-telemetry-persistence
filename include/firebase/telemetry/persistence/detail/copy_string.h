@@ -58,7 +58,7 @@ void copy_string(std::string_view src, char (&dest)[N]) {
   // function
   std::size_t length = get_utf8_length<N>(src);
   std::memset(dest, 0, N);
-  std::atomic_thread_fence(std::memory_order_seq_cst);
+  std::atomic_thread_fence(std::memory_order_acq_rel);
   std::memcpy(dest, src.data(), length);
 }
 
@@ -75,7 +75,7 @@ void copy_string2(std::string_view src1, char (&dest1)[N1],
   std::size_t length2 = get_utf8_length<N2>(src2);
   std::memset(dest1, 0, N1);
   std::memset(dest2, 0, N2);
-  std::atomic_thread_fence(std::memory_order_seq_cst);
+  std::atomic_thread_fence(std::memory_order_acq_rel);
   std::memcpy(dest1, src1.data(), length1);
   std::memcpy(dest2, src2.data(), length2);
 }
