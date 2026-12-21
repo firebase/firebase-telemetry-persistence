@@ -42,7 +42,7 @@ struct WidePayload {
 
 static_assert(sizeof (WidePayload) % 8 == 0);
 
-constexpr std::size_t block_size = sizeof (Entry) + sizeof (TestPayload);
+constexpr std::size_t test_block_size = sizeof (Entry) + sizeof (TestPayload);
 constexpr std::size_t wide_block_size = sizeof (Entry) + sizeof (WidePayload);
 
 // Reads an entry straight from the bytes, the way recovery will see it
@@ -132,7 +132,7 @@ TEST(EntryArenaTest, InsertWritesEntryAndTerminator) {
   EXPECT_EQ(0, offset);
   EXPECT_EQ(EntryTag::Span, entry_at(data, 0).tag);
   EXPECT_EQ(sizeof (TestPayload), entry_at(data, 0).size);
-  EXPECT_TRUE(is_terminator(entry_at(data, block_size)));
+  EXPECT_TRUE(is_terminator(entry_at(data, test_block_size)));
 }
 
 TEST(EntryArenaTest, InsertAndPayloadRoundTrip) {
@@ -189,42 +189,49 @@ TEST(EntryArenaTest, InsertAppendsInOrder) {
   EntryArena arena(data, sizeof data);
   arena.reset();
 
-  EXPECT_EQ(0 * block_size, arena.insert(EntryTag::Span, TestPayload{1, 0}));
-  EXPECT_EQ(1 * block_size, arena.insert(EntryTag::Span, TestPayload{2, 0}));
-  EXPECT_EQ(2 * block_size, arena.insert(EntryTag::Span, TestPayload{3, 0}));
+  EXPECT_EQ(0 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{1, 0}));
+  EXPECT_EQ(1 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{2, 0}));
+  EXPECT_EQ(2 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{3, 0}));
 
-  EXPECT_EQ(1, arena.payload<TestPayload>(0 * block_size).first);
-  EXPECT_EQ(2, arena.payload<TestPayload>(1 * block_size).first);
-  EXPECT_EQ(3, arena.payload<TestPayload>(2 * block_size).first);
+  EXPECT_EQ(1, arena.payload<TestPayload>(0 * test_block_size).first);
+  EXPECT_EQ(2, arena.payload<TestPayload>(1 * test_block_size).first);
+  EXPECT_EQ(3, arena.payload<TestPayload>(2 * test_block_size).first);
   EXPECT_EQ(3, count_live(data, sizeof data));
 }
 
 TEST(EntryArenaTest, InsertUntilFullThenDoesNotFit) {
   // Room for two entries plus a terminator, but not a third entry
-  alignas(8) std::byte data[2 * block_size + sizeof (Entry)] = {};
+  alignas(8) std::byte data[2 * test_block_size + sizeof (Entry)] = {};
   EntryArena arena(data, sizeof data);
   arena.reset();
 
-  EXPECT_EQ(0 * block_size, arena.insert(EntryTag::Span, TestPayload{1, 0}));
-  EXPECT_EQ(1 * block_size, arena.insert(EntryTag::Span, TestPayload{2, 0}));
+  EXPECT_EQ(0 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{1, 0}));
+  EXPECT_EQ(1 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{2, 0}));
   EXPECT_EQ(arena.end(), arena.insert(EntryTag::Span, TestPayload{3, 0}));
 
   EXPECT_EQ(2, count_live(data, sizeof data));
-  EXPECT_TRUE(is_terminator(entry_at(data, 2 * block_size)));
+  EXPECT_TRUE(is_terminator(entry_at(data, 2 * test_block_size)));
 }
 
 TEST(EntryArenaTest, InsertExactFillLeavesNoTerminator) {
   // Exactly two entries, so the end of the data is the terminator
-  alignas(8) std::byte data[2 * block_size] = {};
+  alignas(8) std::byte data[2 * test_block_size] = {};
   EntryArena arena(data, sizeof data);
   arena.reset();
 
-  EXPECT_EQ(0 * block_size, arena.insert(EntryTag::Span, TestPayload{1, 0}));
-  EXPECT_EQ(1 * block_size, arena.insert(EntryTag::Span, TestPayload{2, 0}));
+  EXPECT_EQ(0 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{1, 0}));
+  EXPECT_EQ(1 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{2, 0}));
   EXPECT_EQ(arena.end(), arena.insert(EntryTag::Span, TestPayload{3, 0}));
 
   EXPECT_EQ(2, count_live(data, sizeof data));
-  EXPECT_EQ(EntryTag::Span, entry_at(data, 1 * block_size).tag);
+  EXPECT_EQ(EntryTag::Span, entry_at(data, 1 * test_block_size).tag);
 }
 
 TEST(EntryArenaTest, ResetAfterInsertsMakesThemUnreachable) {
@@ -255,7 +262,7 @@ TEST(EntryArenaTest, InsertedEntriesSurviveReopen) {
 
   EXPECT_EQ(2, count_live(data, sizeof data));
   EXPECT_EQ(5, reopened.payload<TestPayload>(0).first);
-  EXPECT_EQ(8, reopened.payload<TestPayload>(block_size).second);
+  EXPECT_EQ(8, reopened.payload<TestPayload>(test_block_size).second);
 }
 
 TEST(EntryArenaTest, ReleaseMakesFreeBlockOfSameSize) {
@@ -377,19 +384,20 @@ TEST(EntryArenaTest, CompactPassLeavesOnlyLiveEntriesThenTerminator) {
   std::vector<Call> moves;
   arena.compact(record_calls(moves));
 
-  EXPECT_EQ(2, arena.payload<TestPayload>(0 * block_size).first);
-  EXPECT_EQ(4, arena.payload<TestPayload>(1 * block_size).first);
-  EXPECT_EQ(EntryTag::Span, arena.entry_at(0 * block_size).tag);
-  EXPECT_EQ(EntryTag::Log, arena.entry_at(1 * block_size).tag);
-  EXPECT_TRUE(is_terminator(entry_at(data, 2 * block_size)));
+  EXPECT_EQ(2, arena.payload<TestPayload>(0 * test_block_size).first);
+  EXPECT_EQ(4, arena.payload<TestPayload>(1 * test_block_size).first);
+  EXPECT_EQ(EntryTag::Span, arena.entry_at(0 * test_block_size).tag);
+  EXPECT_EQ(EntryTag::Log, arena.entry_at(1 * test_block_size).tag);
+  EXPECT_TRUE(is_terminator(entry_at(data, 2 * test_block_size)));
   EXPECT_EQ(2, count_live(data, sizeof data));
-  EXPECT_EQ(2 * block_size, arena.insert(EntryTag::Span, TestPayload{5, 0}));
+  EXPECT_EQ(2 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{5, 0}));
 
   // Every moved entry was reported once, in offset order, with its tag
   ASSERT_EQ(2, moves.size());
-  EXPECT_EQ(0 * block_size, moves[0].first);
+  EXPECT_EQ(0 * test_block_size, moves[0].first);
   EXPECT_EQ(EntryTag::Span, moves[0].second);
-  EXPECT_EQ(1 * block_size, moves[1].first);
+  EXPECT_EQ(1 * test_block_size, moves[1].first);
   EXPECT_EQ(EntryTag::Log, moves[1].second);
 }
 
@@ -432,13 +440,13 @@ TEST(EntryArenaTest, CompactAgainAfterCompactIsNoOp) {
   arena.compact([](offset_t, Entry) {});
 
   // A second pass must not mistake the freshly inserted entry for a free block
-  EXPECT_EQ(block_size, arena.insert(EntryTag::Span, TestPayload{3, 0}));
+  EXPECT_EQ(test_block_size, arena.insert(EntryTag::Span, TestPayload{3, 0}));
   std::vector<Call> moves;
   arena.compact(record_calls(moves));
 
   EXPECT_TRUE(moves.empty());
-  EXPECT_EQ(2, arena.payload<TestPayload>(0 * block_size).first);
-  EXPECT_EQ(3, arena.payload<TestPayload>(1 * block_size).first);
+  EXPECT_EQ(2, arena.payload<TestPayload>(0 * test_block_size).first);
+  EXPECT_EQ(3, arena.payload<TestPayload>(1 * test_block_size).first);
   EXPECT_EQ(2, count_live(data, sizeof data));
 }
 
@@ -478,18 +486,18 @@ TEST(EntryArenaTest, CompactMovesSmallerEntryIntoLargerFreeBlock) {
   arena.compact(record_calls(moves));
 
   // Both small entries slid left, the wide gap ended up at the terminator
-  EXPECT_EQ(9, arena.payload<TestPayload>(0 * block_size).first);
-  EXPECT_EQ(11, arena.payload<TestPayload>(1 * block_size).first);
-  EXPECT_TRUE(is_terminator(entry_at(data, 2 * block_size)));
+  EXPECT_EQ(9, arena.payload<TestPayload>(0 * test_block_size).first);
+  EXPECT_EQ(11, arena.payload<TestPayload>(1 * test_block_size).first);
+  EXPECT_TRUE(is_terminator(entry_at(data, 2 * test_block_size)));
   EXPECT_EQ(2, count_live(data, sizeof data));
 
   ASSERT_EQ(2, moves.size());
-  EXPECT_EQ(0 * block_size, moves[0].first);
-  EXPECT_EQ(1 * block_size, moves[1].first);
+  EXPECT_EQ(0 * test_block_size, moves[0].first);
+  EXPECT_EQ(1 * test_block_size, moves[1].first);
 }
 
 TEST(EntryArenaTest, CompactReclaimsTrailingFreeBlockWhenFull) {
-  alignas(8) std::byte data[2 * block_size] = {};
+  alignas(8) std::byte data[2 * test_block_size] = {};
   EntryArena arena(data, sizeof data);
   arena.reset();
   arena.insert(EntryTag::Span, TestPayload{1, 0});
@@ -513,21 +521,22 @@ TEST(EntryArenaTest, CompactAfterInsertFollowingRelease) {
   offset_t first = arena.insert(EntryTag::Span, TestPayload{1, 0});
   arena.insert(EntryTag::Span, TestPayload{2, 0});
   arena.release(first);
-  EXPECT_EQ(2 * block_size, arena.insert(EntryTag::Log, TestPayload{3, 0}));
+  EXPECT_EQ(2 * test_block_size,
+            arena.insert(EntryTag::Log, TestPayload{3, 0}));
 
   std::vector<Call> moves;
   arena.compact(record_calls(moves));
 
-  EXPECT_EQ(2, arena.payload<TestPayload>(0 * block_size).first);
-  EXPECT_EQ(3, arena.payload<TestPayload>(1 * block_size).first);
-  EXPECT_EQ(EntryTag::Log, entry_at(data, 1 * block_size).tag);
-  EXPECT_TRUE(is_terminator(entry_at(data, 2 * block_size)));
+  EXPECT_EQ(2, arena.payload<TestPayload>(0 * test_block_size).first);
+  EXPECT_EQ(3, arena.payload<TestPayload>(1 * test_block_size).first);
+  EXPECT_EQ(EntryTag::Log, entry_at(data, 1 * test_block_size).tag);
+  EXPECT_TRUE(is_terminator(entry_at(data, 2 * test_block_size)));
   EXPECT_EQ(2, count_live(data, sizeof data));
 
   ASSERT_EQ(2, moves.size());
-  EXPECT_EQ(0 * block_size, moves[0].first);
+  EXPECT_EQ(0 * test_block_size, moves[0].first);
   EXPECT_EQ(EntryTag::Span, moves[0].second);
-  EXPECT_EQ(1 * block_size, moves[1].first);
+  EXPECT_EQ(1 * test_block_size, moves[1].first);
   EXPECT_EQ(EntryTag::Log, moves[1].second);
 }
 
@@ -554,7 +563,7 @@ TEST(EntryArenaTest, CompactWithEveryEntryReleased) {
 
 TEST(EntryArenaTest, CompactMovesEntriesWhenFull) {
   // Exactly three entries, so the moves happen with no terminator in the data
-  alignas(8) std::byte data[3 * block_size] = {};
+  alignas(8) std::byte data[3 * test_block_size] = {};
   EntryArena arena(data, sizeof data);
   arena.reset();
   offset_t first = arena.insert(EntryTag::Span, TestPayload{1, 0});
@@ -565,19 +574,20 @@ TEST(EntryArenaTest, CompactMovesEntriesWhenFull) {
   std::vector<Call> moves;
   arena.compact(record_calls(moves));
 
-  EXPECT_EQ(2, arena.payload<TestPayload>(0 * block_size).first);
-  EXPECT_EQ(3, arena.payload<TestPayload>(1 * block_size).first);
-  EXPECT_TRUE(is_terminator(entry_at(data, 2 * block_size)));
+  EXPECT_EQ(2, arena.payload<TestPayload>(0 * test_block_size).first);
+  EXPECT_EQ(3, arena.payload<TestPayload>(1 * test_block_size).first);
+  EXPECT_TRUE(is_terminator(entry_at(data, 2 * test_block_size)));
   EXPECT_EQ(2, count_live(data, sizeof data));
 
   ASSERT_EQ(2, moves.size());
-  EXPECT_EQ(0 * block_size, moves[0].first);
+  EXPECT_EQ(0 * test_block_size, moves[0].first);
   EXPECT_EQ(EntryTag::Log, moves[0].second);
-  EXPECT_EQ(1 * block_size, moves[1].first);
+  EXPECT_EQ(1 * test_block_size, moves[1].first);
   EXPECT_EQ(EntryTag::Span, moves[1].second);
 
   // The reclaimed space fills the data exactly once more
-  EXPECT_EQ(2 * block_size, arena.insert(EntryTag::Span, TestPayload{4, 0}));
+  EXPECT_EQ(2 * test_block_size,
+            arena.insert(EntryTag::Span, TestPayload{4, 0}));
   EXPECT_EQ(3, count_live(data, sizeof data));
 }
 
@@ -642,11 +652,11 @@ TEST(EntryArenaTest, RecoverReportsLiveEntriesInOrder) {
   arena.recover(record_calls(entries));
 
   ASSERT_EQ(3, entries.size());
-  EXPECT_EQ(0 * block_size, entries[0].first);
+  EXPECT_EQ(0 * test_block_size, entries[0].first);
   EXPECT_EQ(EntryTag::Span, entries[0].second);
-  EXPECT_EQ(1 * block_size, entries[1].first);
+  EXPECT_EQ(1 * test_block_size, entries[1].first);
   EXPECT_EQ(EntryTag::Log, entries[1].second);
-  EXPECT_EQ(2 * block_size, entries[2].first);
+  EXPECT_EQ(2 * test_block_size, entries[2].first);
   EXPECT_EQ(EntryTag::Span, entries[2].second);
   EXPECT_EQ(0, std::memcmp(before, data, sizeof data));
 }
@@ -664,8 +674,8 @@ TEST(EntryArenaTest, RecoverSkipsFreeBlocks) {
   arena.recover(record_calls(entries));
 
   ASSERT_EQ(2, entries.size());
-  EXPECT_EQ(0 * block_size, entries[0].first);
-  EXPECT_EQ(2 * block_size, entries[1].first);
+  EXPECT_EQ(0 * test_block_size, entries[0].first);
+  EXPECT_EQ(2 * test_block_size, entries[1].first);
   EXPECT_EQ(entries.size(), count_live(data, sizeof data));
 }
 
@@ -687,12 +697,12 @@ TEST(EntryArenaTest, RecoverStopsAtTerminator) {
   EXPECT_EQ(0, entries[0].first);
   EXPECT_EQ(EntryTag::Log, entries[0].second);
   // The third old entry is intact past the new terminator, and not reported
-  EXPECT_EQ(EntryTag::Span, entry_at(data, 2 * block_size).tag);
+  EXPECT_EQ(EntryTag::Span, entry_at(data, 2 * test_block_size).tag);
 }
 
 TEST(EntryArenaTest, RecoverStopsAtEndOfDataWhenFull) {
   // Exactly two entries, so there is no terminator for the walk to find
-  alignas(8) std::byte data[2 * block_size] = {};
+  alignas(8) std::byte data[2 * test_block_size] = {};
   EntryArena arena(data, sizeof data);
   arena.reset();
   arena.insert(EntryTag::Span, TestPayload{1, 0});
@@ -702,9 +712,9 @@ TEST(EntryArenaTest, RecoverStopsAtEndOfDataWhenFull) {
   arena.recover(record_calls(entries));
 
   ASSERT_EQ(2, entries.size());
-  EXPECT_EQ(0 * block_size, entries[0].first);
+  EXPECT_EQ(0 * test_block_size, entries[0].first);
   EXPECT_EQ(EntryTag::Span, entries[0].second);
-  EXPECT_EQ(1 * block_size, entries[1].first);
+  EXPECT_EQ(1 * test_block_size, entries[1].first);
   EXPECT_EQ(EntryTag::Log, entries[1].second);
 }
 
@@ -816,7 +826,7 @@ TEST(EntryArenaTest, RecoverSkipsEntryCoveredByMergedFreeBlock) {
   }
   // A crash right after the first store of a move, where the free block has
   // grown over the entry it was about to move
-  entry_at(data, 0).size = sizeof (TestPayload) + block_size;
+  entry_at(data, 0).size = sizeof (TestPayload) + test_block_size;
   const EntryArena reopened(data, sizeof data);
 
   std::vector<Call> entries;
@@ -824,7 +834,7 @@ TEST(EntryArenaTest, RecoverSkipsEntryCoveredByMergedFreeBlock) {
 
   // Only the entry in flight is lost
   ASSERT_EQ(1, entries.size());
-  EXPECT_EQ(2 * block_size, entries[0].first);
+  EXPECT_EQ(2 * test_block_size, entries[0].first);
   EXPECT_EQ(EntryTag::Log, entries[0].second);
 }
 
@@ -849,7 +859,7 @@ TEST(EntryArenaTest, RecoverAfterCrashBeforeMovedEntryIsRevived) {
 
   // Only the entry in flight is lost
   ASSERT_EQ(1, entries.size());
-  EXPECT_EQ(block_size + wide_block_size, entries[0].first);
+  EXPECT_EQ(test_block_size + wide_block_size, entries[0].first);
   EXPECT_EQ(EntryTag::Span, entries[0].second);
 }
 
@@ -900,7 +910,7 @@ TEST(EntryArenaDeathTest, PayloadFreeBlockDeathTest) {
   offset_t offset = arena.insert(EntryTag::Span, TestPayload{1, 2});
   arena.release(offset);
 
-  EXPECT_DEATH(arena.payload<TestPayload>(offset), "tag != EntryTag::Empty");
+  EXPECT_DEATH(arena.payload<TestPayload>(offset), "is_live");
 }
 
 TEST(EntryArenaDeathTest, ReleaseFreeBlockDeathTest) {
@@ -910,7 +920,7 @@ TEST(EntryArenaDeathTest, ReleaseFreeBlockDeathTest) {
   offset_t offset = arena.insert(EntryTag::Span, TestPayload{1, 2});
   arena.release(offset);
 
-  EXPECT_DEATH(arena.release(offset), "tag != EntryTag::Empty");
+  EXPECT_DEATH(arena.release(offset), "is_live");
 }
 
 TEST(EntryArenaDeathTest, ReleasePastTerminatorDeathTest) {
@@ -919,5 +929,5 @@ TEST(EntryArenaDeathTest, ReleasePastTerminatorDeathTest) {
   arena.reset();
   arena.insert(EntryTag::Span, TestPayload{1, 2});
 
-  EXPECT_DEATH(arena.release(block_size), "offset < terminator_");
+  EXPECT_DEATH(arena.release(test_block_size), "offset < terminator_");
 }

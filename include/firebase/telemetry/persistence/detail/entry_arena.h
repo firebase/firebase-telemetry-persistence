@@ -91,9 +91,12 @@ private:
 
   void place_terminator_at(offset_t offset);
 
-  // Returns whether the Entry at `offset`, which must itself be in bounds,
-  // plus a `size` byte payload fits within the data
-  bool payload_fits(offset_t offset, std::uint32_t size) const;
+  // Returns whether an Entry header at `offset` fits within the data
+  bool entry_fits(offset_t offset) const;
+
+  // Returns whether an Entry and a `size`-byte payload at `offset` fit within
+  // the data
+  bool block_fits(offset_t offset, std::uint32_t size) const;
 
   // Returns whether recovery can trust the bytes at `offset` as an Entry
   bool is_well_formed_entry(offset_t offset) const;
@@ -129,7 +132,7 @@ template <typename T, typename>
 T& EntryArena::payload(offset_t offset) {
   static_assert(alignof(T) <= 8);
   assert(offset < terminator_);
-  assert(entry_at(offset).tag != EntryTag::Empty);
+  assert(is_live(entry_at(offset)));
   assert(entry_at(offset).size == sizeof (T));
 
   return *reinterpret_cast<T *>(payload_at(offset));
@@ -139,7 +142,7 @@ template <typename T, typename>
 const T& EntryArena::payload(offset_t offset) const {
   static_assert(alignof(T) <= 8);
   assert(offset < terminator_);
-  assert(entry_at(offset).tag != EntryTag::Empty);
+  assert(is_live(entry_at(offset)));
   assert(entry_at(offset).size == sizeof (T));
 
   return *reinterpret_cast<const T *>(payload_at(offset));
@@ -153,7 +156,7 @@ offset_t EntryArena::insert(EntryTag tag, const T& value) {
   static_assert(size % 8 == 0);
 
   offset_t offset = terminator_;
-  if (offset == length_ || !payload_fits(offset, size)) {
+  if (!block_fits(offset, size)) {
     return end();
   }
 

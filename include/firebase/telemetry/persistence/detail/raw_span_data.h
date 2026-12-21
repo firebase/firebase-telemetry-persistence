@@ -88,6 +88,11 @@ public:
   void reset();
 
 private:
+  // Returns whether recovery can trust `entry` as a RawSpan<Size>
+  static bool is_well_formed_span(Entry entry);
+
+  RawSpan<Size>& raw_span_at(offset_t offset);
+
   ManagedMmap<MemoryLayout<Size>> layout_;
   EntryArena arena_;  // View on `layout_`, must be declared after it
 };
@@ -111,7 +116,7 @@ std::vector<Span> RawSpanData<Size>::recover() const {
   std::vector<Span> spans;
   spans.reserve(expected_span_count);
   arena_.recover([&](offset_t offset, Entry entry) {
-    if (entry.tag == EntryTag::Span && entry.size == sizeof (RawSpan<Size>)) {
+    if (is_well_formed_span(entry)) {
       spans.emplace_back(arena_.payload<RawSpan<Size>>(offset));
     }
   });
@@ -151,7 +156,7 @@ template <MmapSize Size>
 std::size_t RawSpanData<Size>::set_attribute_on_span(offset_t offset,
                                                      std::string_view key,
                                                      std::string_view value) {
-  RawSpan<Size>& raw_span = arena_.payload<RawSpan<Size>>(offset);
+  RawSpan<Size>& raw_span = raw_span_at(offset);
 
   // If a crash occurs here, this value will be lost in the worst case. An
   // attribute will never be inconsistent because the string is zeroed before
@@ -180,25 +185,23 @@ std::size_t RawSpanData<Size>::set_attribute_on_span(offset_t offset,
 
 template <MmapSize Size>
 void RawSpanData<Size>::set_end_time(offset_t offset, std::uint64_t end_time) {
-  assert(arena_.entry_at(offset).tag == EntryTag::Span);
-  arena_.payload<RawSpan<Size>>(offset).end_time = end_time;
+  raw_span_at(offset).end_time = end_time;
 }
 
 template <MmapSize Size>
 const RawSpan<Size>& RawSpanData<Size>::get_raw_span(offset_t offset) const {
-  assert(arena_.entry_at(offset).tag == EntryTag::Span);
+  assert(is_span(arena_.entry_at(offset)));
   return arena_.payload<RawSpan<Size>>(offset);
 }
 
 template <MmapSize Size>
 Span RawSpanData<Size>::get(offset_t offset) const {
-  assert(arena_.entry_at(offset).tag == EntryTag::Span);
-  return static_cast<Span>(arena_.payload<RawSpan<Size>>(offset));
+  return static_cast<Span>(get_raw_span(offset));
 }
 
 template <MmapSize Size>
 void RawSpanData<Size>::remove(offset_t offset) {
-  assert(arena_.entry_at(offset).tag == EntryTag::Span);
+  assert(is_span(arena_.entry_at(offset)));
   assert(count() > 0);
 
   arena_.release(offset);
@@ -216,6 +219,17 @@ void RawSpanData<Size>::reset() {
   // never leaves stale entries recoverable
   layout_->header.active_span_count = 0;
   arena_.reset();
+}
+
+template <MmapSize Size>
+bool RawSpanData<Size>::is_well_formed_span(Entry entry) {
+  return is_span(entry) && entry.size == sizeof (RawSpan<Size>);
+}
+
+template <MmapSize Size>
+RawSpan<Size>& RawSpanData<Size>::raw_span_at(offset_t offset) {
+  assert(is_span(arena_.entry_at(offset)));
+  return arena_.payload<RawSpan<Size>>(offset);
 }
 
 }  // namespace firebase::telemetry::persistence::detail

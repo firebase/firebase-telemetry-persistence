@@ -15,6 +15,7 @@
 #ifndef __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_ENTRY_H__
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_ENTRY_H__
 
+#include <cstddef>
 #include <cstdint>
 
 namespace firebase::telemetry::persistence::detail {
@@ -40,8 +41,24 @@ inline bool is_tag_valid(EntryTag tag) {
   return tag <= EntryTag::Log;
 }
 
-inline bool is_terminator(const Entry& entry) {
+inline bool is_terminator(Entry entry) {
   return entry.tag == EntryTag::Empty && entry.size == 0;
+}
+
+inline bool is_free_block(Entry entry) {
+  return entry.tag == EntryTag::Empty && entry.size > 0;
+}
+
+inline bool is_live(Entry entry) {
+  return entry.tag != EntryTag::Empty;
+}
+
+inline bool is_span(Entry entry) {
+  return entry.tag == EntryTag::Span;
+}
+
+inline std::size_t block_size(Entry entry) {
+  return sizeof (Entry) + entry.size;
 }
 
 }  // namespace firebase::telemetry::persistence::detail

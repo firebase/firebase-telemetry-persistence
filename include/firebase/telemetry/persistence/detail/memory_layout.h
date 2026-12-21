@@ -25,11 +25,17 @@
 
 namespace firebase::telemetry::persistence::detail {
 
+// Returns the byte size of the data buffer, sized to hold `max_spans` spans
+template <MmapSize Size>
+constexpr std::size_t get_data_size() {
+  return mmap_config<Size>.max_spans * get_span_entry_size<Size>();
+}
+
 // MemoryLayout defines the full binary structure of the mmap file
 template <MmapSize Size>
 struct __attribute__((packed)) MemoryLayout {
   Header header;
-  std::byte data[mmap_config<Size>.max_spans * get_span_entry_size<Size>()];
+  std::byte data[get_data_size<Size>()];
 };
 
 inline std::size_t get_memory_layout_size(MmapSize mmap_size) {

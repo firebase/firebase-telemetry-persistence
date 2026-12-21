@@ -45,6 +45,12 @@ public:
                              const std::string& value);
 
 private:
+  bool contains(std::uint64_t span_id) const;
+  bool is_full() const;
+  bool is_in_bounds(detail::offset_t offset) const;
+  void evict_oldest_span();
+  void compact();
+
   detail::SpanDataImpl& impl_;
   std::unordered_map<std::uint64_t, detail::offset_t> span_id_to_offset_;
 };

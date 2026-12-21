@@ -128,5 +128,5 @@ TEST(SpanDataImplDeathTest, GetRemovedSpanDeathTest) {
   span_data.remove(second);
 
   EXPECT_EQ("RecoverMe", span_data.get(first).name());
-  EXPECT_DEATH({ span_data.get(second); }, "tag == EntryTag::Span");
+  EXPECT_DEATH({ span_data.get(second); }, "is_span");
 }

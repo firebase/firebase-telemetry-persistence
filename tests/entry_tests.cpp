@@ -51,3 +51,34 @@ TEST(EntryTest, IsTerminator) {
   EXPECT_FALSE(is_terminator({EntryTag::Span, 0}));
   EXPECT_FALSE(is_terminator({EntryTag::Log, 8}));
 }
+
+TEST(EntryTest, IsFreeBlock) {
+  EXPECT_TRUE(is_free_block({EntryTag::Empty, 8}));
+
+  EXPECT_FALSE(is_free_block({EntryTag::Empty, 0}));
+  EXPECT_FALSE(is_free_block({EntryTag::Span, 8}));
+  EXPECT_FALSE(is_free_block({EntryTag::Log, 8}));
+}
+
+TEST(EntryTest, IsLive) {
+  EXPECT_TRUE(is_live({EntryTag::Span, 0}));
+  EXPECT_TRUE(is_live({EntryTag::Span, 8}));
+  EXPECT_TRUE(is_live({EntryTag::Log, 8}));
+
+  EXPECT_FALSE(is_live({EntryTag::Empty, 0}));
+  EXPECT_FALSE(is_live({EntryTag::Empty, 8}));
+}
+
+TEST(EntryTest, IsSpan) {
+  EXPECT_TRUE(is_span({EntryTag::Span, 0}));
+  EXPECT_TRUE(is_span({EntryTag::Span, 8}));
+
+  EXPECT_FALSE(is_span({EntryTag::Empty, 0}));
+  EXPECT_FALSE(is_span({EntryTag::Empty, 8}));
+  EXPECT_FALSE(is_span({EntryTag::Log, 8}));
+}
+
+TEST(EntryTest, BlockSize) {
+  EXPECT_EQ(sizeof (Entry), block_size(Entry{EntryTag::Empty, 0}));
+  EXPECT_EQ(sizeof (Entry) + 24, block_size(Entry{EntryTag::Span, 24}));
+}
