@@ -27,6 +27,7 @@ namespace firebase::telemetry::persistence::detail {
 
 EntryArena::EntryArena(std::byte* data, std::size_t length)
     : data_(data), length_(length), terminator_(end()), first_free_(end()) {
+  assert(reinterpret_cast<std::uintptr_t>(data) % 8 == 0);
   assert(length % 8 == 0);
 }
 

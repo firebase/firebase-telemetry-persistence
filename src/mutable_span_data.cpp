@@ -34,7 +34,7 @@ std::uint64_t MutableSpanData::count() const {
 }
 
 void MutableSpanData::add(const Span& span) {
-  if (contains(span.span_id())) {
+  if (span.span_id() == 0 || contains(span.span_id())) {
     return;
   }
 

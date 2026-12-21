@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "firebase/telemetry/persistence/detail/marked_span.h"
 #include "firebase/telemetry/persistence/detail/span_data_impl.h"
 #include "firebase/telemetry/persistence/mmap_size.h"
 #include "firebase/telemetry/persistence/mutable_span_data.h"
@@ -273,4 +274,16 @@ TEST(MutableSpanDataTest, EndSpanSetsEndTime) {
   ASSERT_EQ(1, recovered.size());
   EXPECT_EQ(100, recovered[0].span_id());
   EXPECT_EQ(2000, recovered[0].end_time());
+}
+
+TEST(MutableSpanDataTest, AddZeroSpanIdIsIgnored) {
+  SpanDataImpl impl = make_span_data(MmapSize::Small);
+  MutableSpanData mutable_span_data(impl);
+
+  // Construct via RawSpan to bypass the debug assert in Span's constructor
+  RawSpan<MmapSize::Small> raw{};
+  mutable_span_data.add(Span(raw));
+
+  EXPECT_EQ(0, mutable_span_data.count());
+  EXPECT_TRUE(impl.recover().empty());
 }
