@@ -82,7 +82,7 @@ using Call = std::pair<offset_t, EntryTag>;
 // recover reported, and nothing more
 OnEntry record_calls(std::vector<Call>& calls) {
   return [&calls](offset_t offset, Entry entry) {
-    calls.emplace_back(offset, entry.tag);
+    calls.emplace_back(offset, EntryTag{entry.tag});
   };
 }
 

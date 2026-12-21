@@ -45,7 +45,7 @@ constexpr std::size_t span_entry_size = get_span_entry_size<MmapSize::Small>();
 
 OnEntry record_moves(std::vector<MovedEntry>& moves) {
   return [&moves](offset_t new_offset, Entry entry) {
-    moves.emplace_back(new_offset, entry.tag);
+    moves.emplace_back(new_offset, EntryTag{entry.tag});
   };
 }
 
