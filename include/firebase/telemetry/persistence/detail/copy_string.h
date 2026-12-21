@@ -16,6 +16,7 @@
 #define __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_COPY_STRING_H__
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <string_view>
@@ -45,8 +46,8 @@ template <std::size_t N>
 constexpr bool key_equals(std::string_view untruncated, char (&buffer)[N]) {
   std::size_t length = get_utf8_length<N>(untruncated);
 
-  return std::string_view(buffer, length) == untruncated.substr(0, length) &&
-         buffer[length] == '\0';
+  return std::string_view(buffer, length) == untruncated.substr(0, length)
+      && buffer[length] == '\0';
 }
 
 template <std::size_t N>
@@ -57,6 +58,7 @@ void copy_string(std::string_view src, char (&dest)[N]) {
   // function
   std::size_t length = get_utf8_length<N>(src);
   std::memset(dest, 0, N);
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   std::memcpy(dest, src.data(), length);
 }
 
@@ -73,10 +75,11 @@ void copy_string2(std::string_view src1, char (&dest1)[N1],
   std::size_t length2 = get_utf8_length<N2>(src2);
   std::memset(dest1, 0, N1);
   std::memset(dest2, 0, N2);
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   std::memcpy(dest1, src1.data(), length1);
   std::memcpy(dest2, src2.data(), length2);
 }
 
 }  // namespace firebase::telemetry::persistence::detail
 
-#endif  //__FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_COPY_STRING_H__
+#endif  // __FIREBASE_TELEMETRY_PERSISTENCE_DETAIL_COPY_STRING_H__

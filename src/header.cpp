@@ -14,7 +14,10 @@
 
 #include "firebase/telemetry/persistence/detail/header.h"
 
+#include <atomic>
+
 #include "firebase/telemetry/persistence/detail/managed_mmap.h"
+#include "firebase/telemetry/persistence/mmap_size.h"
 
 namespace firebase::telemetry::persistence::detail {
 
@@ -26,7 +29,7 @@ bool is_supported_size(MmapSize mmap_size) {
       || mmap_size == MmapSize::Large;
 }
 
-}
+}  // namespace
 
 bool is_header_valid(const ManagedMmap<Header>& header) {
   return header.is_initialized()
@@ -42,8 +45,10 @@ bool is_header_version_current(const ManagedMmap<Header>& header) {
 void reset_header(ManagedMmap<Header>& header, MmapSize mmap_size) {
   if (header.is_initialized()) {
     header->active_span_count = 0;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     header->mmap_size = mmap_size;
     header->version = header_version;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     header->signature = header_signature;
   }
 }
